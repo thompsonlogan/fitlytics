@@ -1,6 +1,7 @@
 import { AuthApi } from "./generated/apis/AuthApi"
 import { CoachApi } from "./generated/apis/CoachApi"
 import { CoachingApi } from "./generated/apis/CoachingApi"
+import { HistoryApi } from "./generated/apis/HistoryApi"
 import { ProgramsApi } from "./generated/apis/ProgramsApi"
 import { SessionsApi } from "./generated/apis/SessionsApi"
 import { VideosApi } from "./generated/apis/VideosApi"
@@ -14,6 +15,7 @@ export interface ServiceApis {
   authApi: AuthApi
   coachApi: CoachApi
   coachingApi: CoachingApi
+  historyApi: HistoryApi
   programsApi: ProgramsApi
   sessionsApi: SessionsApi
   videosApi: VideosApi
@@ -35,6 +37,7 @@ export function createServiceApis(configParams?: ConfigurationParameters): Servi
     authApi: new AuthApi(config),
     coachApi: new CoachApi(config),
     coachingApi: new CoachingApi(config),
+    historyApi: new HistoryApi(config),
     programsApi: new ProgramsApi(config),
     sessionsApi: new SessionsApi(config),
     videosApi: new VideosApi(config),
