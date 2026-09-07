@@ -3,11 +3,14 @@ package history
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgerrcode"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lib/pq"
 	"gorm.io/gen"
 	"gorm.io/gen/field"
@@ -16,6 +19,15 @@ import (
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 	"github.com/thompsonlogan/fitlytics/backend/internal/query"
 )
+
+var ErrInvalidMuscle = errors.New("invalid muscle filter")
+
+// isInvalidEnumInput reports whether err is Postgres' invalid-enum-input error
+// (SQLSTATE 22P02), raised by the ARRAY[?]::muscle[] cast on an unknown value.
+func isInvalidEnumInput(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.InvalidTextRepresentation
+}
 
 type HistoryRow struct {
 	SessionExerciseID uuid.UUID
@@ -143,6 +155,9 @@ func (r *repository) List(ctx context.Context, ownerUserID uuid.UUID, p ListPara
 		Where(conds...).
 		Count()
 	if err != nil {
+		if isInvalidEnumInput(err) {
+			return nil, 0, ErrInvalidMuscle
+		}
 		return nil, 0, fmt.Errorf("count history: %w", err)
 	}
 
@@ -167,6 +182,9 @@ func (r *repository) List(ctx context.Context, ownerUserID uuid.UUID, p ListPara
 		Offset(int(p.Offset)).
 		Scan(&scanned)
 	if err != nil {
+		if isInvalidEnumInput(err) {
+			return nil, 0, ErrInvalidMuscle
+		}
 		return nil, 0, fmt.Errorf("list history: %w", err)
 	}
 

@@ -2,11 +2,14 @@ package history
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/jackc/pgerrcode"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -159,6 +162,25 @@ func TestRepositoryList_AppliesFiltersInSQL(t *testing.T) {
 	}
 	if _, _, err := NewRepository(db).List(context.Background(), ownerID, p); err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestRepositoryList_InvalidMuscleEnumMapsToSentinel(t *testing.T) {
+	db, mock := newMockDB(t)
+
+	mock.ExpectQuery(countQuery).
+		WillReturnError(&pgconn.PgError{
+			Code:    pgerrcode.InvalidTextRepresentation,
+			Message: `invalid input value for enum muscle: "spleen"`,
+		})
+
+	_, _, err := NewRepository(db).List(context.Background(), uuid.New(),
+		ListParams{Limit: 25, Sort: "date", Dir: "desc", Muscle: "spleen"})
+	if !errors.Is(err, ErrInvalidMuscle) {
+		t.Fatalf("want ErrInvalidMuscle, got %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)

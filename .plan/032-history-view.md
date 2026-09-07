@@ -148,10 +148,15 @@ repo test setup), `mapper_test.go` for aggregation edge cases.
 
 `history/service.go` — validate + clamp params (default `limit` 25, cap 100;
 `offset` ≥ 0; whitelist `sort ∈ {date,weight,exercise}`, `dir ∈ {asc,desc}`;
-validate `muscle` against the enum value set; `from ≤ to`), call the repo, map to
-`HistoryPage`. Mirror `sessions/service.go` validation/error-wrapping style
-(`apierr.ErrInvalidInput`). `service_test.go` with a hand-written fake repository
-(no mock libs, per CLAUDE.md).
+`from ≤ to`), call the repo, map to `HistoryPage`. Mirror `sessions/service.go`
+validation/error-wrapping style (`apierr.ErrInvalidInput`). `service_test.go`
+with a hand-written fake repository (no mock libs, per CLAUDE.md).
+
+`muscle` is deliberately **not** validated against a hardcoded Go list — the DB
+`muscle` enum is its single source of truth. An unknown value reaches Postgres,
+which rejects the `ARRAY[?]::muscle[]` cast (SQLSTATE 22P02); the repository maps
+that to the `ErrInvalidMuscle` sentinel and the service turns it into a 400. This
+avoids an enum copy in Go that would silently drift from the schema.
 
 **STOP — review before commit.**
 
