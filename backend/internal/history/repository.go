@@ -118,9 +118,9 @@ func (r *repository) orderExprs(p ListParams) []field.Expr {
 	se := r.q.SessionExercise
 	ss := r.q.Session
 	sl := r.q.SetLog
-	asc := p.Dir == "asc"
+	asc := p.Order == "asc"
 
-	switch p.Sort {
+	switch p.OrderBy {
 	case "weight":
 		m := sl.ActualLoadKg.Max()
 		if asc {
@@ -168,7 +168,7 @@ func (r *repository) List(ctx context.Context, ownerUserID uuid.UUID, p ListPara
 
 	// Sorting by top set load needs the aggregate in scope: left-join the
 	// working sets and group so MAX(actual_load_kg) is orderable per exercise.
-	if p.Sort == "weight" {
+	if p.OrderBy == "weight" {
 		page = page.
 			LeftJoin(&generated.SetLog{}, sl.SessionExerciseID.EqCol(se.ID), sl.DeletedAt.IsNull(), sl.SetType.Eq("working")).
 			Group(se.ID, ss.StartedAt, ss.ProgramNameSnapshot, ss.DayNameSnapshot, se.ExerciseNameSnapshot, e.PrimaryMuscles)

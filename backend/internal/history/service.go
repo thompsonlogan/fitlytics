@@ -62,20 +62,20 @@ func normalizeParams(p ListParams) (ListParams, error) {
 
 	p.Query = strings.TrimSpace(p.Query)
 
-	switch p.Sort {
+	switch p.OrderBy {
 	case "":
-		p.Sort = "date"
+		p.OrderBy = "date"
 	case "date", "weight", "exercise":
 	default:
-		return p, fmt.Errorf("%w: sort must be one of date, weight, exercise", apierr.ErrInvalidInput)
+		return p, fmt.Errorf("%w: orderBy must be one of date, weight, exercise", apierr.ErrInvalidInput)
 	}
 
-	switch p.Dir {
+	switch p.Order {
 	case "":
-		p.Dir = "desc"
+		p.Order = "desc"
 	case "asc", "desc":
 	default:
-		return p, fmt.Errorf("%w: dir must be one of asc, desc", apierr.ErrInvalidInput)
+		return p, fmt.Errorf("%w: order must be one of asc, desc", apierr.ErrInvalidInput)
 	}
 
 	if p.From != nil && p.To != nil && p.From.After(*p.To) {

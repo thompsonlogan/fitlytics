@@ -35,13 +35,13 @@ type HistoryVideo struct {
 } // @name HistoryVideo
 
 type ListParams struct {
-	Limit  int32
-	Offset int32
-	Query  string
-	Muscle string
-	Filmed bool
-	From   *time.Time
-	To     *time.Time
-	Sort   string // one of: date, weight, exercise
-	Dir    string // one of: asc, desc
+	Limit   int32
+	Offset  int32
+	Query   string
+	Muscle  string
+	Filmed  bool
+	From    *time.Time
+	To      *time.Time
+	OrderBy string // field to sort by: date, weight, exercise
+	Order   string // direction: asc, desc
 }

@@ -64,8 +64,8 @@ func TestService_SortAndDirDefaults(t *testing.T) {
 	if _, err := NewService(repo).List(context.Background(), uuid.New(), ListParams{Limit: 25}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if repo.gotParams.Sort != "date" || repo.gotParams.Dir != "desc" {
-		t.Errorf("defaults: sort=%q dir=%q, want date/desc", repo.gotParams.Sort, repo.gotParams.Dir)
+	if repo.gotParams.OrderBy != "date" || repo.gotParams.Order != "desc" {
+		t.Errorf("defaults: orderBy=%q order=%q, want date/desc", repo.gotParams.OrderBy, repo.gotParams.Order)
 	}
 }
 
@@ -77,8 +77,8 @@ func TestService_RejectsInvalidInputs(t *testing.T) {
 		name string
 		p    ListParams
 	}{
-		{"bad sort", ListParams{Sort: "bogus"}},
-		{"bad dir", ListParams{Dir: "sideways"}},
+		{"bad orderBy", ListParams{OrderBy: "bogus"}},
+		{"bad order", ListParams{Order: "sideways"}},
 		{"from after to", ListParams{From: &from, To: &to}},
 	}
 	for _, tt := range tests {
@@ -100,7 +100,7 @@ func TestService_AcceptsValidFilters(t *testing.T) {
 	from := time.Now().Add(-24 * time.Hour)
 	to := time.Now()
 	p := ListParams{
-		Limit: 25, Sort: "weight", Dir: "asc",
+		Limit: 25, OrderBy: "weight", Order: "asc",
 		Query: "  squat  ", Muscle: "quads", Filmed: true, From: &from, To: &to,
 	}
 	if _, err := NewService(repo).List(context.Background(), uuid.New(), p); err != nil {
@@ -112,7 +112,7 @@ func TestService_AcceptsValidFilters(t *testing.T) {
 	if repo.gotParams.Query != "squat" {
 		t.Errorf("query not trimmed: %q", repo.gotParams.Query)
 	}
-	if repo.gotParams.Muscle != "quads" || repo.gotParams.Sort != "weight" {
+	if repo.gotParams.Muscle != "quads" || repo.gotParams.OrderBy != "weight" {
 		t.Errorf("valid filters altered: %+v", repo.gotParams)
 	}
 }

@@ -51,7 +51,7 @@ func pageRows() *sqlmock.Rows {
 }
 
 func defaultParams() ListParams {
-	return ListParams{Limit: 25, Offset: 0, Sort: "date", Dir: "desc"}
+	return ListParams{Limit: 25, Offset: 0, OrderBy: "date", Order: "desc"}
 }
 
 func TestRepositoryList_AssemblesRowsWithLogsAndVideos(t *testing.T) {
@@ -157,7 +157,7 @@ func TestRepositoryList_AppliesFiltersInSQL(t *testing.T) {
 		WillReturnRows(pageRows())
 
 	p := ListParams{
-		Limit: 25, Offset: 0, Sort: "date", Dir: "desc",
+		Limit: 25, Offset: 0, OrderBy: "date", Order: "desc",
 		Query: "squat", Muscle: "quads", Filmed: true, From: &from, To: &to,
 	}
 	if _, _, err := NewRepository(db).List(context.Background(), ownerID, p); err != nil {
@@ -178,7 +178,7 @@ func TestRepositoryList_InvalidMuscleEnumMapsToSentinel(t *testing.T) {
 		})
 
 	_, _, err := NewRepository(db).List(context.Background(), uuid.New(),
-		ListParams{Limit: 25, Sort: "date", Dir: "desc", Muscle: "spleen"})
+		ListParams{Limit: 25, OrderBy: "date", Order: "desc", Muscle: "spleen"})
 	if !errors.Is(err, ErrInvalidMuscle) {
 		t.Fatalf("want ErrInvalidMuscle, got %v", err)
 	}
@@ -199,7 +199,7 @@ func TestRepositoryList_WeightSortUsesMaxAggregate(t *testing.T) {
 	mock.ExpectQuery(weightPage).
 		WillReturnRows(pageRows())
 
-	p := ListParams{Limit: 25, Offset: 0, Sort: "weight", Dir: "asc"}
+	p := ListParams{Limit: 25, Offset: 0, OrderBy: "weight", Order: "asc"}
 	if _, _, err := NewRepository(db).List(context.Background(), ownerID, p); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
