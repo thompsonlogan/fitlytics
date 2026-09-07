@@ -89,9 +89,18 @@ const programRoute = createRoute({
   component: NotFoundPage,
 })
 const historyRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: "/history",
-  component: NotFoundPage,
+  beforeLoad: async ({ context }) => {
+    const me = await context.queryClient.ensureQueryData({
+      queryKey: ME_KEY,
+      queryFn: () => fetchMe(context.services.authApi),
+    })
+    if (!me) {
+      throw redirect({ href: WORKOS_LOGIN })
+    }
+  },
+  component: lazyRouteComponent(() => import("@/routes/history"), "HistoryPage"),
 })
 const analyticsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -101,10 +110,9 @@ const analyticsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  appLayoutRoute.addChildren([todayRoute]),
+  appLayoutRoute.addChildren([todayRoute, historyRoute]),
   coachLayoutRoute.addChildren([coachRosterRoute, coachAthleteRoute]),
   programRoute,
-  historyRoute,
   analyticsRoute,
 ])
 
