@@ -1,6 +1,9 @@
 package history
 
 import (
+	"cmp"
+	"slices"
+
 	"github.com/google/uuid"
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
@@ -17,6 +20,7 @@ func mapHistoryRows(rows []HistoryRow) []HistoryEntry {
 func mapHistoryRow(row HistoryRow) HistoryEntry {
 	entry := HistoryEntry{
 		ID:             row.SessionExerciseID,
+		SessionID:      row.SessionID,
 		Date:           row.Date,
 		SessionName:    row.SessionName,
 		ProgramName:    row.ProgramName,
@@ -50,13 +54,24 @@ func mapHistoryRow(row HistoryRow) HistoryEntry {
 		indexByLog[row.SetLogs[i].ID] = int32(i)
 	}
 	for _, v := range row.Videos {
+		idx, ok := indexByLog[v.SetLogID]
+		if !ok {
+			continue
+		}
+		set := row.SetLogs[idx]
 		entry.Videos = append(entry.Videos, HistoryVideo{
 			ID:          v.ID,
-			SetIndex:    indexByLog[v.SetLogID],
+			SetIndex:    idx,
+			Reps:        set.RepsActual,
+			LoadKg:      set.ActualLoadKg,
+			Rpe:         set.ActualRpe,
 			DurationSec: v.DurationSec,
 			Note:        v.Note,
 		})
 	}
+	slices.SortFunc(entry.Videos, func(a, b HistoryVideo) int {
+		return cmp.Compare(a.SetIndex, b.SetIndex)
+	})
 
 	return entry
 }

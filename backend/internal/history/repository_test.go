@@ -38,7 +38,7 @@ func newMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 
 const (
 	countQuery    = `SELECT count\(\*\) FROM "session_exercises" INNER JOIN "sessions".*INNER JOIN "exercises".*WHERE`
-	pageQuery     = `SELECT "session_exercises"\."id","sessions"\."started_at".*FROM "session_exercises" INNER JOIN "sessions".*ORDER BY.*LIMIT`
+	pageQuery     = `SELECT "session_exercises"\."id","session_exercises"\."session_id","sessions"\."started_at".*FROM "session_exercises" INNER JOIN "sessions".*ORDER BY.*LIMIT`
 	setLogsQuery  = `SELECT \* FROM "set_logs" WHERE "set_logs"\."session_exercise_id" IN`
 	setVideoQuery = `SELECT \* FROM "set_videos" WHERE "set_videos"\."set_log_id" IN`
 )
@@ -46,7 +46,7 @@ const (
 // Column labels are the real (alias-free) result columns GORM scans by.
 func pageRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "started_at", "program_name_snapshot", "day_name_snapshot", "exercise_name_snapshot", "primary_muscles",
+		"id", "session_id", "started_at", "program_name_snapshot", "day_name_snapshot", "exercise_name_snapshot", "primary_muscles",
 	})
 }
 
@@ -58,6 +58,7 @@ func TestRepositoryList_AssemblesRowsWithLogsAndVideos(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	ownerID := uuid.New()
+	sessionID := uuid.New()
 	se1, se2 := uuid.New(), uuid.New()
 	log1, log2, log3 := uuid.New(), uuid.New(), uuid.New()
 	vid1 := uuid.New()
@@ -69,8 +70,8 @@ func TestRepositoryList_AssemblesRowsWithLogsAndVideos(t *testing.T) {
 
 	mock.ExpectQuery(pageQuery).
 		WillReturnRows(pageRows().
-			AddRow(se1, now, "Prog", "Day 1", "Squat", "{quads,glutes}").
-			AddRow(se2, now, "Prog", "Day 1", "Bench Press", "{chest}"))
+			AddRow(se1, sessionID, now, "Prog", "Day 1", "Squat", "{quads,glutes}").
+			AddRow(se2, sessionID, now, "Prog", "Day 1", "Bench Press", "{chest}"))
 
 	// Two logs for se1, one for se2.
 	mock.ExpectQuery(setLogsQuery).
@@ -98,7 +99,7 @@ func TestRepositoryList_AssemblesRowsWithLogsAndVideos(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("want 2 rows, got %d", len(rows))
 	}
-	if rows[0].SessionExerciseID != se1 || len(rows[0].SetLogs) != 2 {
+	if rows[0].SessionExerciseID != se1 || rows[0].SessionID != sessionID || len(rows[0].SetLogs) != 2 {
 		t.Errorf("row 0: %+v", rows[0])
 	}
 	if len(rows[1].SetLogs) != 1 {
@@ -192,7 +193,7 @@ func TestRepositoryList_WeightSortUsesMaxAggregate(t *testing.T) {
 	ownerID := uuid.New()
 
 	weightPage := `LEFT JOIN "set_logs".*GROUP BY.*` +
-		`ORDER BY MAX\("set_logs"\."actual_load_kg"\) ASC,"session_exercises"\."id" ASC`
+		`ORDER BY MAX\("set_logs"\."actual_load_kg"\) IS NULL,MAX\("set_logs"\."actual_load_kg"\) ASC,"session_exercises"\."id" ASC`
 
 	mock.ExpectQuery(countQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
@@ -205,5 +206,11 @@ func TestRepositoryList_WeightSortUsesMaxAggregate(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestLikeEscaper(t *testing.T) {
+	if got := likeEscaper.Replace(`50%_a\b`); got != `50\%\_a\\b` {
+		t.Errorf("got %q", got)
 	}
 }

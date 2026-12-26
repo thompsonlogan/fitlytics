@@ -45,14 +45,14 @@ func parseListParams(c *gin.Context) (ListParams, error) {
 	}
 
 	if v := c.Query("limit"); v != "" {
-		n, err := strconv.Atoi(v)
+		n, err := strconv.ParseInt(v, 10, 32)
 		if err != nil {
 			return p, fmt.Errorf("invalid limit")
 		}
 		p.Limit = int32(n)
 	}
 	if v := c.Query("offset"); v != "" {
-		n, err := strconv.Atoi(v)
+		n, err := strconv.ParseInt(v, 10, 32)
 		if err != nil {
 			return p, fmt.Errorf("invalid offset")
 		}

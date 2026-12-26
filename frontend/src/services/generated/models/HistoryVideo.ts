@@ -33,10 +33,28 @@ export interface HistoryVideo {
     id?: string;
     /**
      * 
+     * @type {number}
+     * @memberof HistoryVideo
+     */
+    loadKg?: number;
+    /**
+     * 
      * @type {string}
      * @memberof HistoryVideo
      */
     note?: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof HistoryVideo
+     */
+    reps?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof HistoryVideo
+     */
+    rpe?: number;
     /**
      * 
      * @type {number}
@@ -64,7 +82,10 @@ export function HistoryVideoFromJSONTyped(json: any, ignoreDiscriminator: boolea
         
         'durationSec': json['duration_sec'] == null ? undefined : json['duration_sec'],
         'id': json['id'] == null ? undefined : json['id'],
+        'loadKg': json['load_kg'] == null ? undefined : json['load_kg'],
         'note': json['note'] == null ? undefined : json['note'],
+        'reps': json['reps'] == null ? undefined : json['reps'],
+        'rpe': json['rpe'] == null ? undefined : json['rpe'],
         'setIndex': json['set_index'] == null ? undefined : json['set_index'],
     };
 }
@@ -82,7 +103,10 @@ export function HistoryVideoToJSONTyped(value?: HistoryVideo | null, ignoreDiscr
         
         'duration_sec': value['durationSec'],
         'id': value['id'],
+        'load_kg': value['loadKg'],
         'note': value['note'],
+        'reps': value['reps'],
+        'rpe': value['rpe'],
         'set_index': value['setIndex'],
     };
 }

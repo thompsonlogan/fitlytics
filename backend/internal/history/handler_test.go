@@ -56,6 +56,7 @@ func newRequest(userID uuid.UUID, target string) (*gin.Context, *httptest.Respon
 func TestHandlerList_MalformedQueryParamsReturn400(t *testing.T) {
 	cases := []string{
 		"/api/history?limit=abc",
+		"/api/history?offset=3000000000",
 		"/api/history?offset=-",
 		"/api/history?filmed=maybe",
 		"/api/history?from=not-a-date",

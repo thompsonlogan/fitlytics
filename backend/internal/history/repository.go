@@ -29,8 +29,12 @@ func isInvalidEnumInput(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.InvalidTextRepresentation
 }
 
+// likeEscaper makes a search term match literally inside a LIKE pattern.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 type HistoryRow struct {
 	SessionExerciseID uuid.UUID
+	SessionID         uuid.UUID
 	Date              time.Time
 	ProgramName       *string
 	SessionName       *string
@@ -54,6 +58,7 @@ func NewRepository(db *gorm.DB) Repository {
 
 type scanRow struct {
 	ID                   uuid.UUID
+	SessionID            uuid.UUID
 	StartedAt            time.Time
 	ProgramNameSnapshot  *string
 	DayNameSnapshot      *string
@@ -92,7 +97,7 @@ func (r *repository) baseConditions(ctx context.Context, ownerUserID uuid.UUID, 
 	}
 
 	if p.Query != "" {
-		conds = append(conds, se.ExerciseNameSnapshot.Lower().Like("%"+strings.ToLower(p.Query)+"%"))
+		conds = append(conds, se.ExerciseNameSnapshot.Lower().Like("%"+likeEscaper.Replace(strings.ToLower(p.Query))+"%"))
 	}
 	if p.Muscle != "" {
 		conds = append(conds, primaryMusclesContain(e.PrimaryMuscles, p.Muscle))
@@ -123,10 +128,12 @@ func (r *repository) orderExprs(p ListParams) []field.Expr {
 	switch p.OrderBy {
 	case "weight":
 		m := sl.ActualLoadKg.Max()
+		// false sorts before true, so entries with no load come last either way.
+		noLoad := m.IsNull()
 		if asc {
-			return []field.Expr{m.Asc(), se.ID.Asc()}
+			return []field.Expr{noLoad, m.Asc(), se.ID.Asc()}
 		}
-		return []field.Expr{m.Desc(), se.ID.Desc()}
+		return []field.Expr{noLoad, m.Desc(), se.ID.Desc()}
 	case "exercise":
 		if asc {
 			return []field.Expr{se.ExerciseNameSnapshot.Asc(), se.ID.Asc()}
@@ -171,12 +178,12 @@ func (r *repository) List(ctx context.Context, ownerUserID uuid.UUID, p ListPara
 	if p.OrderBy == "weight" {
 		page = page.
 			LeftJoin(&generated.SetLog{}, sl.SessionExerciseID.EqCol(se.ID), sl.DeletedAt.IsNull(), sl.SetType.Eq("working")).
-			Group(se.ID, ss.StartedAt, ss.ProgramNameSnapshot, ss.DayNameSnapshot, se.ExerciseNameSnapshot, e.PrimaryMuscles)
+			Group(se.ID, se.SessionID, ss.StartedAt, ss.ProgramNameSnapshot, ss.DayNameSnapshot, se.ExerciseNameSnapshot, e.PrimaryMuscles)
 	}
 
 	var scanned []scanRow
 	err = page.
-		Select(se.ID, ss.StartedAt, ss.ProgramNameSnapshot, ss.DayNameSnapshot, se.ExerciseNameSnapshot, e.PrimaryMuscles).
+		Select(se.ID, se.SessionID, ss.StartedAt, ss.ProgramNameSnapshot, ss.DayNameSnapshot, se.ExerciseNameSnapshot, e.PrimaryMuscles).
 		Order(r.orderExprs(p)...).
 		Limit(int(p.Limit)).
 		Offset(int(p.Offset)).
@@ -194,6 +201,7 @@ func (r *repository) List(ctx context.Context, ownerUserID uuid.UUID, p ListPara
 	for i, s := range scanned {
 		rows[i] = HistoryRow{
 			SessionExerciseID: s.ID,
+			SessionID:         s.SessionID,
 			Date:              s.StartedAt,
 			ProgramName:       s.ProgramNameSnapshot,
 			SessionName:       s.DayNameSnapshot,

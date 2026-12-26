@@ -15,6 +15,7 @@ type HistoryPage struct {
 
 type HistoryEntry struct {
 	ID             uuid.UUID      `json:"id"`
+	SessionID      uuid.UUID      `json:"session_id"`
 	Date           time.Time      `json:"date"`
 	SessionName    *string        `json:"session_name,omitempty"`
 	ProgramName    *string        `json:"program_name,omitempty"`
@@ -30,6 +31,9 @@ type HistoryEntry struct {
 type HistoryVideo struct {
 	ID          uuid.UUID `json:"id"`
 	SetIndex    int32     `json:"set_index"`
+	Reps        *int32    `json:"reps,omitempty"`
+	LoadKg      *float64  `json:"load_kg,omitempty"`
+	Rpe         *float64  `json:"rpe,omitempty"`
 	DurationSec *float64  `json:"duration_sec,omitempty"`
 	Note        *string   `json:"note,omitempty"`
 } // @name HistoryVideo

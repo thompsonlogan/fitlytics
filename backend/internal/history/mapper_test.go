@@ -118,10 +118,13 @@ func TestMapHistoryRow_VideoSetIndexByPosition(t *testing.T) {
 	if len(entry.Videos) != 2 {
 		t.Fatalf("want 2 videos, got %d", len(entry.Videos))
 	}
-	byLog := map[uuid.UUID]HistoryVideo{}
-	for i, v := range entry.Videos {
-		byLog[row.Videos[i].SetLogID] = v
+	if entry.Videos[0].SetIndex != 0 || entry.Videos[1].SetIndex != 2 {
+		t.Errorf("videos not in set order: %+v", entry.Videos)
 	}
+	if v := entry.Videos[1]; v.LoadKg == nil || *v.LoadKg != 110 || v.Reps == nil || *v.Reps != 5 {
+		t.Errorf("filmed set actuals not carried: %+v", v)
+	}
+	byLog := map[uuid.UUID]HistoryVideo{s1.ID: entry.Videos[0], s3.ID: entry.Videos[1]}
 	if byLog[s3.ID].SetIndex != 2 {
 		t.Errorf("s3 video set index: want 2, got %d", byLog[s3.ID].SetIndex)
 	}

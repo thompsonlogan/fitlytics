@@ -68,6 +68,12 @@ export interface HistoryEntry {
      * @type {string}
      * @memberof HistoryEntry
      */
+    sessionId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof HistoryEntry
+     */
     sessionName?: string;
     /**
      * 
@@ -118,6 +124,7 @@ export function HistoryEntryFromJSONTyped(json: any, ignoreDiscriminator: boolea
         'primaryMuscles': json['primary_muscles'] == null ? undefined : json['primary_muscles'],
         'programName': json['program_name'] == null ? undefined : json['program_name'],
         'reps': json['reps'] == null ? undefined : json['reps'],
+        'sessionId': json['session_id'] == null ? undefined : json['session_id'],
         'sessionName': json['session_name'] == null ? undefined : json['session_name'],
         'sets': json['sets'] == null ? undefined : json['sets'],
         'topLoadKg': json['top_load_kg'] == null ? undefined : json['top_load_kg'],
@@ -143,6 +150,7 @@ export function HistoryEntryToJSONTyped(value?: HistoryEntry | null, ignoreDiscr
         'primary_muscles': value['primaryMuscles'],
         'program_name': value['programName'],
         'reps': value['reps'],
+        'session_id': value['sessionId'],
         'session_name': value['sessionName'],
         'sets': value['sets'],
         'top_load_kg': value['topLoadKg'],
