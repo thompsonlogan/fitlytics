@@ -5,6 +5,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table"
 
+import { HistoryVideoCell } from "@/components/history/history-video-cell"
 import { RpeValue } from "@/components/history/rpe-value"
 import {
   Table,
@@ -17,6 +18,13 @@ import {
 import { formatLoad, formatLogDate } from "@/lib/history-format"
 import { cn } from "@/lib/utils"
 import type { HistoryEntry } from "@/services/generated"
+
+type HistoryTableProps = {
+  entries: HistoryEntry[]
+  onOpenVideos: (entry: HistoryEntry) => void
+}
+
+type HistoryTableMeta = Pick<HistoryTableProps, "onOpenVideos">
 
 const columnHelper = createColumnHelper<HistoryEntry>()
 
@@ -47,18 +55,24 @@ const COLUMNS = [
   columnHelper.display({
     id: "video",
     header: "Video",
-    cell: ({ row: { original: e } }) => e.videos?.length || "—",
+    cell: ({ row, table }) => (
+      <HistoryVideoCell
+        entry={row.original}
+        onOpen={(table.options.meta as HistoryTableMeta).onOpenVideos}
+      />
+    ),
   }),
 ]
 
 const LEFT_ALIGNED = new Set(["date", "exercise"])
 
-export function HistoryTable({ entries }: { entries: HistoryEntry[] }) {
+export function HistoryTable({ entries, onOpenVideos }: HistoryTableProps) {
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: entries,
     columns: COLUMNS,
     getCoreRowModel: getCoreRowModel(),
+    meta: { onOpenVideos } satisfies HistoryTableMeta,
   })
 
   return (

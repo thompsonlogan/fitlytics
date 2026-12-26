@@ -3,6 +3,7 @@ import { RotateCw } from "lucide-react"
 import { HistoryLog } from "@/components/history/history-log"
 import { HistoryPager } from "@/components/history/history-pager"
 import { HistoryToolbar } from "@/components/history/history-toolbar"
+import { HistoryVideoDialog } from "@/components/history/history-video-dialog"
 import { useHistoryTable } from "@/components/history/use-history-table"
 import { Button } from "@/components/ui/button"
 
@@ -42,6 +43,10 @@ export function HistoryPage() {
           </>
         )}
       </div>
+
+      {history.openEntry && (
+        <HistoryVideoDialog entry={history.openEntry} onClose={history.closeVideos} />
+      )}
     </main>
   )
 }

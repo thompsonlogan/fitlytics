@@ -4,7 +4,11 @@ import { useHistory } from "@/hooks/use-history"
 import { useMuscles } from "@/hooks/use-muscles"
 import { useWorkoutProgram } from "@/hooks/use-workout-program"
 import { ALL_TIME, currentBlockRange, type HistoryRange } from "@/lib/history-range"
-import type { ApiHistoryGetOrderByEnum, ApiHistoryGetOrderEnum } from "@/services/generated"
+import type {
+  ApiHistoryGetOrderByEnum,
+  ApiHistoryGetOrderEnum,
+  HistoryEntry,
+} from "@/services/generated"
 
 const SEARCH_DEBOUNCE_MS = 250
 
@@ -34,6 +38,7 @@ const DEFAULT_QUERY: Query = {
 export function useHistoryTable() {
   const [query, setQuery] = useState<Query>(DEFAULT_QUERY)
   const [search, setSearchText] = useState("")
+  const [openEntry, setOpenEntry] = useState<HistoryEntry | null>(null)
   const debounce = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const { data, isLoading, isError, isPlaceholderData, refetch } = useHistory({
@@ -90,6 +95,10 @@ export function useHistoryTable() {
 
     muscles: muscles ?? [],
     blockRange: currentBlockRange(program),
+
+    openEntry,
+    openVideos: setOpenEntry,
+    closeVideos: () => setOpenEntry(null),
 
     setSearch,
     clearFilters,

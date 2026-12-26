@@ -26,7 +26,7 @@ export function HistoryLog({ history }: { history: HistoryTableState }) {
       aria-busy={history.isStale}
       className={cn("transition-opacity", history.isStale && "opacity-60")}
     >
-      <HistoryTable entries={history.entries} />
+      <HistoryTable entries={history.entries} onOpenVideos={history.openVideos} />
     </div>
   )
 }
