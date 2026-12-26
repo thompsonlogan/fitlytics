@@ -34,6 +34,7 @@ function makeWrapper(queryClient: QueryClient, sessionsApi: SessionsApi) {
             coachApi: {} as never, coachingApi: {} as never,
             historyApi: {} as never,
             programsApi: {} as never,
+            referenceApi: {} as never,
             videosApi: {} as never,
           } as ServiceApis,
         }}

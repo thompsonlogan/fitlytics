@@ -3,6 +3,7 @@ import { CoachApi } from "./generated/apis/CoachApi"
 import { CoachingApi } from "./generated/apis/CoachingApi"
 import { HistoryApi } from "./generated/apis/HistoryApi"
 import { ProgramsApi } from "./generated/apis/ProgramsApi"
+import { ReferenceApi } from "./generated/apis/ReferenceApi"
 import { SessionsApi } from "./generated/apis/SessionsApi"
 import { VideosApi } from "./generated/apis/VideosApi"
 import { createAuthRefreshMiddleware } from "./auth-refresh-middleware"
@@ -17,6 +18,7 @@ export interface ServiceApis {
   coachingApi: CoachingApi
   historyApi: HistoryApi
   programsApi: ProgramsApi
+  referenceApi: ReferenceApi
   sessionsApi: SessionsApi
   videosApi: VideosApi
 }
@@ -39,6 +41,7 @@ export function createServiceApis(configParams?: ConfigurationParameters): Servi
     coachingApi: new CoachingApi(config),
     historyApi: new HistoryApi(config),
     programsApi: new ProgramsApi(config),
+    referenceApi: new ReferenceApi(config),
     sessionsApi: new SessionsApi(config),
     videosApi: new VideosApi(config),
   }
