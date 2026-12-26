@@ -31,7 +31,6 @@ import {
 export class ReferenceApi extends runtime.BaseAPI {
 
     /**
-     * Returns the values of the DB `muscle` enum, in declared order. Reference data the frontend uses to populate muscle filters/selectors so it needn\'t hardcode the enum. Sourced from the Postgres catalog, so it always matches the schema.
      * List muscle values
      */
     async apiReferenceMusclesGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MuscleList>> {
@@ -54,7 +53,6 @@ export class ReferenceApi extends runtime.BaseAPI {
     }
 
     /**
-     * Returns the values of the DB `muscle` enum, in declared order. Reference data the frontend uses to populate muscle filters/selectors so it needn\'t hardcode the enum. Sourced from the Postgres catalog, so it always matches the schema.
      * List muscle values
      */
     async apiReferenceMusclesGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MuscleList> {

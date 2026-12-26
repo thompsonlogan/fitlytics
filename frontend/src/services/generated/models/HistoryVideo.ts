@@ -21,12 +21,6 @@ import { mapValues } from '../runtime';
 export interface HistoryVideo {
     /**
      * 
-     * @type {number}
-     * @memberof HistoryVideo
-     */
-    durationSec?: number;
-    /**
-     * 
      * @type {string}
      * @memberof HistoryVideo
      */
@@ -80,7 +74,6 @@ export function HistoryVideoFromJSONTyped(json: any, ignoreDiscriminator: boolea
     }
     return {
         
-        'durationSec': json['duration_sec'] == null ? undefined : json['duration_sec'],
         'id': json['id'] == null ? undefined : json['id'],
         'loadKg': json['load_kg'] == null ? undefined : json['load_kg'],
         'note': json['note'] == null ? undefined : json['note'],
@@ -101,7 +94,6 @@ export function HistoryVideoToJSONTyped(value?: HistoryVideo | null, ignoreDiscr
 
     return {
         
-        'duration_sec': value['durationSec'],
         'id': value['id'],
         'load_kg': value['loadKg'],
         'note': value['note'],

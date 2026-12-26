@@ -58,15 +58,12 @@ the data the log needs already lives in `sessions → session_exercises → set_
    filter/sort is **not** reused; the visual shell/markup/CSS is.
 4. **Typed DAO, no raw SQL**: the `history` repository uses the gorm-gen
    type-safe query API only (joins, subquery `IN`, `Lower().Like()`,
-   `ActualLoadKg.Max()`), matching every other repository. This required
-   bumping `gorm.io/gen` **v0.3.27 → v0.3.29** (adds `.Max()`/`.Min()`;
-   verified a no-regen, all-tests-green bump).
+   `ActualLoadKg.Max()`), matching every other repository.
 5. **Muscle array filter**: the one operation gen has no typed operator for is
    Postgres array containment (`primary_muscles @> ARRAY[?]::muscle[]`). It is
-   isolated in a single named helper (`primaryMusclesContain`, built on gen's
-   `field.NewUnsafeFieldRaw` — column rendered as a qualified ref, value bound)
-   and backed by a **GIN index** (`V4__004_exercise_muscles_gin.sql`) so the
-   predicate is index-backed, not a seq scan. The longer-term normalization
+   one `field.NewUnsafeFieldRaw` in the history repository. No index: the query
+   reaches exercises by primary key, so a GIN index is never used. The
+   longer-term normalization
    (an `exercise_muscles` junction table) is a follow-up **after** this feature
    — see Out of scope.
 
@@ -174,14 +171,7 @@ inside the authenticated `/api` group. `handler_test.go` following
 
 ### Step 4 — codegen (docs + typed client)
 
-One additive Flyway migration ships with this feature —
-`V4__004_exercise_muscles_gin.sql` (a GIN index on `exercises.primary_muscles`
-so the muscle filter is index-backed). It adds no table/column, so **no
-`cmd/gen/main.go` change and no model regen** are needed. Apply it with
-`make db-reset` (or `make db-up`). Note the `gorm.io/gen` bump to v0.3.29: the
-committed `models/generated` + `query` files still compile against it as-is;
-re-run `make generate` here and review the (expected-mechanical) diff so the
-generated output matches the tool version. Then:
+No schema change, so no Flyway migration, `cmd/gen/main.go` change or model regen. Then:
 - `make swagger` — regenerate `backend/docs/`.
 - `cd frontend && pnpm api_generate` (API must be running) → new `HistoryApi.ts`
   + `HistoryPage`/`HistoryEntry`/`HistoryVideo` models.
@@ -306,7 +296,7 @@ Tests: mobile card render + sheet open/close.
   `NewUnsafeFieldRaw` helper), is FK-enforceable, and is analytics-friendly. It
   is a schema normalization broader than History (touches display, secondary
   muscles, seed data, and the exercise write path), so it lands as its **own
-  PR after** this feature. Until then: array + GIN index + the typed helper.
+  PR after** this feature. Until then: the array column.
 - "Send to coach" from the video dialog (design shows it; wire to the coaching
   flow later).
 - Global `⌘K` exercise search in the header (design chrome, not History-specific).

@@ -82,14 +82,8 @@ export function useHistoryTable() {
     isStale: isPlaceholderData,
     refetch,
 
+    ...query,
     search,
-    muscle: query.muscle,
-    filmed: query.filmed,
-    range: query.range,
-    orderBy: query.orderBy,
-    order: query.order,
-    limit: query.limit,
-    offset: query.offset,
     filterCount,
     isFiltered: filterCount > 0 || query.q !== "",
 

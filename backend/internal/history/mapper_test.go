@@ -2,159 +2,74 @@ package history
 
 import (
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 )
 
-func ip(v int32) *int32     { return &v }
-func fp(v float64) *float64 { return &v }
-func sp(v string) *string   { return &v }
+func ptr[T any](v T) *T { return &v }
 
-func workingSet(seID uuid.UUID, seq int32, reps *int32, load, rpe *float64) generated.SetLog {
-	return generated.SetLog{
-		ID:                uuid.New(),
-		SessionExerciseID: seID,
-		Sequence:          seq,
-		SetType:           "working",
-		RepsActual:        reps,
-		ActualLoadKg:      load,
-		ActualRpe:         rpe,
+func set(setType string, reps *int32, load, rpe *float64) LoggedSet {
+	return LoggedSet{SetLog: generated.SetLog{SetType: setType, RepsActual: reps, ActualLoadKg: load, ActualRpe: rpe}}
+}
+
+func TestMapHistoryRow_TopSet(t *testing.T) {
+	tests := []struct {
+		name     string
+		sets     []LoggedSet
+		wantSets int32
+		wantTop  int
+	}{
+		{"heaviest wins", []LoggedSet{
+			set("working", ptr(int32(5)), ptr(100.0), ptr(7.0)),
+			set("working", ptr(int32(3)), ptr(110.0), ptr(9.0)),
+			set("working", ptr(int32(5)), ptr(105.0), ptr(8.0)),
+		}, 3, 1},
+		{"reps break a load tie", []LoggedSet{
+			set("working", ptr(int32(8)), nil, nil),
+			set("working", ptr(int32(12)), nil, nil),
+		}, 2, 1},
+		{"warm-ups and unperformed sets don't count", []LoggedSet{
+			set("warmup", ptr(int32(10)), ptr(140.0), nil),
+			set("working", ptr(int32(8)), ptr(80.0), ptr(8.0)),
+			set("working", nil, nil, nil),
+		}, 1, 1},
+		{"amrap and drop sets count", []LoggedSet{
+			set("drop", ptr(int32(12)), ptr(60.0), nil),
+			set("amrap", ptr(int32(9)), ptr(90.0), ptr(10.0)),
+		}, 2, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entry := mapHistoryRow(HistoryRow{Sets: tt.sets})
+			top := tt.sets[tt.wantTop]
+			if entry.Sets != tt.wantSets {
+				t.Errorf("sets: want %d, got %d", tt.wantSets, entry.Sets)
+			}
+			if entry.Reps != top.RepsActual || entry.TopLoadKg != top.ActualLoadKg || entry.TopRpe != top.ActualRpe {
+				t.Errorf("want top set %d, got %+v", tt.wantTop, entry)
+			}
+			if entry.Videos == nil {
+				t.Error("videos must encode as [], not null")
+			}
+		})
 	}
 }
 
-func TestMapHistoryRow_AggregatesTopWorkingSet(t *testing.T) {
-	se := uuid.New()
-	row := HistoryRow{
-		SessionExerciseID: se,
-		Date:              time.Now(),
-		Exercise:          "Squat",
-		PrimaryMuscles:    []string{"quads"},
-		SetLogs: []generated.SetLog{
-			workingSet(se, 1, ip(5), fp(100), fp(7)),
-			workingSet(se, 2, ip(5), fp(110), fp(9)), // heaviest → top set
-			workingSet(se, 3, ip(3), fp(105), fp(8)),
-		},
-	}
+func TestMapHistoryRow_Videos(t *testing.T) {
+	filmed := set("working", ptr(int32(5)), ptr(110.0), ptr(8.0))
+	filmed.Video = &generated.SetVideo{ID: uuid.New(), Note: ptr("last set")}
 
-	entry := mapHistoryRow(row)
-	if entry.ID != se {
-		t.Errorf("id: want %v, got %v", se, entry.ID)
+	entry := mapHistoryRow(HistoryRow{Sets: []LoggedSet{set("warmup", nil, nil, nil), filmed}})
+	if len(entry.Videos) != 1 {
+		t.Fatalf("want 1 video, got %d", len(entry.Videos))
 	}
-	if entry.Sets != 3 {
-		t.Errorf("sets: want 3, got %d", entry.Sets)
+	want := HistoryVideo{
+		ID: filmed.Video.ID, SetIndex: 1, Note: filmed.Video.Note,
+		Reps: filmed.RepsActual, LoadKg: filmed.ActualLoadKg, Rpe: filmed.ActualRpe,
 	}
-	if entry.TopLoadKg == nil || *entry.TopLoadKg != 110 {
-		t.Errorf("top load: %v", entry.TopLoadKg)
-	}
-	if entry.Reps == nil || *entry.Reps != 5 {
-		t.Errorf("top reps: %v", entry.Reps)
-	}
-	if entry.TopRpe == nil || *entry.TopRpe != 9 {
-		t.Errorf("top rpe: %v", entry.TopRpe)
-	}
-}
-
-func TestMapHistoryRow_ExcludesWarmupsAndSetsWithoutActuals(t *testing.T) {
-	se := uuid.New()
-	warmup := workingSet(se, 1, ip(10), fp(40), nil)
-	warmup.SetType = "warmup"
-	planned := workingSet(se, 3, nil, nil, nil) // working but never performed
-
-	row := HistoryRow{
-		SessionExerciseID: se,
-		SetLogs: []generated.SetLog{
-			warmup,
-			workingSet(se, 2, ip(8), fp(80), fp(8)),
-			planned,
-		},
-	}
-
-	entry := mapHistoryRow(row)
-	if entry.Sets != 1 {
-		t.Errorf("sets: want 1 (only the performed working set), got %d", entry.Sets)
-	}
-	if entry.TopLoadKg == nil || *entry.TopLoadKg != 80 {
-		t.Errorf("top load: %v", entry.TopLoadKg)
-	}
-}
-
-func TestMapHistoryRow_TopByRepsWhenLoadsNil(t *testing.T) {
-	se := uuid.New()
-	row := HistoryRow{
-		SessionExerciseID: se,
-		SetLogs: []generated.SetLog{
-			workingSet(se, 1, ip(8), nil, nil),
-			workingSet(se, 2, ip(12), nil, nil), // more reps → top when loads tie
-		},
-	}
-	entry := mapHistoryRow(row)
-	if entry.Reps == nil || *entry.Reps != 12 {
-		t.Errorf("top reps: %v", entry.Reps)
-	}
-	if entry.TopLoadKg != nil {
-		t.Errorf("top load should be nil, got %v", entry.TopLoadKg)
-	}
-}
-
-func TestMapHistoryRow_VideoSetIndexByPosition(t *testing.T) {
-	se := uuid.New()
-	s1 := workingSet(se, 1, ip(5), fp(100), nil)
-	s2 := workingSet(se, 2, ip(5), fp(105), nil)
-	s3 := workingSet(se, 3, ip(5), fp(110), nil)
-
-	row := HistoryRow{
-		SessionExerciseID: se,
-		SetLogs:           []generated.SetLog{s1, s2, s3},
-		Videos: []generated.SetVideo{
-			{ID: uuid.New(), SetLogID: s3.ID, DurationSec: fp(9), Note: sp("last set")},
-			{ID: uuid.New(), SetLogID: s1.ID},
-		},
-	}
-
-	entry := mapHistoryRow(row)
-	if len(entry.Videos) != 2 {
-		t.Fatalf("want 2 videos, got %d", len(entry.Videos))
-	}
-	if entry.Videos[0].SetIndex != 0 || entry.Videos[1].SetIndex != 2 {
-		t.Errorf("videos not in set order: %+v", entry.Videos)
-	}
-	if v := entry.Videos[1]; v.LoadKg == nil || *v.LoadKg != 110 || v.Reps == nil || *v.Reps != 5 {
-		t.Errorf("filmed set actuals not carried: %+v", v)
-	}
-	byLog := map[uuid.UUID]HistoryVideo{s1.ID: entry.Videos[0], s3.ID: entry.Videos[1]}
-	if byLog[s3.ID].SetIndex != 2 {
-		t.Errorf("s3 video set index: want 2, got %d", byLog[s3.ID].SetIndex)
-	}
-	if byLog[s1.ID].SetIndex != 0 {
-		t.Errorf("s1 video set index: want 0, got %d", byLog[s1.ID].SetIndex)
-	}
-	if byLog[s3.ID].Note == nil || *byLog[s3.ID].Note != "last set" {
-		t.Errorf("note not carried: %v", byLog[s3.ID].Note)
-	}
-}
-
-func TestMapHistoryRow_EmptySlicesNeverNil(t *testing.T) {
-	row := HistoryRow{SessionExerciseID: uuid.New()}
-	entry := mapHistoryRow(row)
-	if entry.PrimaryMuscles == nil {
-		t.Error("primary_muscles should be [] not nil")
-	}
-	if entry.Videos == nil {
-		t.Error("videos should be [] not nil")
-	}
-	if entry.Sets != 0 || entry.Reps != nil || entry.TopLoadKg != nil {
-		t.Errorf("empty aggregates: %+v", entry)
-	}
-}
-
-func TestMapHistoryRows_PreservesOrder(t *testing.T) {
-	a := HistoryRow{SessionExerciseID: uuid.New(), Exercise: "A"}
-	b := HistoryRow{SessionExerciseID: uuid.New(), Exercise: "B"}
-	out := mapHistoryRows([]HistoryRow{a, b})
-	if len(out) != 2 || out[0].Exercise != "A" || out[1].Exercise != "B" {
-		t.Errorf("order not preserved: %+v", out)
+	if entry.Videos[0] != want {
+		t.Errorf("want %+v, got %+v", want, entry.Videos[0])
 	}
 }

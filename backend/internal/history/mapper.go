@@ -1,46 +1,36 @@
 package history
 
-import (
-	"cmp"
-	"slices"
-
-	"github.com/google/uuid"
-
-	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
-)
-
-func mapHistoryRows(rows []HistoryRow) []HistoryEntry {
-	out := make([]HistoryEntry, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, mapHistoryRow(row))
-	}
-	return out
-}
+import "cmp"
 
 func mapHistoryRow(row HistoryRow) HistoryEntry {
 	entry := HistoryEntry{
-		ID:             row.SessionExerciseID,
-		SessionID:      row.SessionID,
-		Date:           row.Date,
-		SessionName:    row.SessionName,
-		ProgramName:    row.ProgramName,
-		Exercise:       row.Exercise,
-		PrimaryMuscles: row.PrimaryMuscles,
-		Videos:         make([]HistoryVideo, 0, len(row.Videos)),
-	}
-	if entry.PrimaryMuscles == nil {
-		entry.PrimaryMuscles = []string{}
+		ID:          row.ID,
+		SessionID:   row.SessionID,
+		Date:        row.StartedAt,
+		SessionName: row.DayNameSnapshot,
+		Exercise:    row.ExerciseNameSnapshot,
+		Videos:      []HistoryVideo{},
 	}
 
-	var top *generated.SetLog
-	for i := range row.SetLogs {
-		l := &row.SetLogs[i]
-		if l.SetType != "working" || !hasActuals(l) {
+	var top *LoggedSet
+	for i := range row.Sets {
+		s := &row.Sets[i]
+		if s.Video != nil {
+			entry.Videos = append(entry.Videos, HistoryVideo{
+				ID:       s.Video.ID,
+				SetIndex: int32(i),
+				Reps:     s.RepsActual,
+				LoadKg:   s.ActualLoadKg,
+				Rpe:      s.ActualRpe,
+				Note:     s.Video.Note,
+			})
+		}
+		if s.SetType == setTypeWarmup || (s.RepsActual == nil && s.ActualLoadKg == nil) {
 			continue
 		}
 		entry.Sets++
-		if top == nil || heavier(l, top) {
-			top = l
+		if top == nil || heavier(s, top) {
+			top = s
 		}
 	}
 	if top != nil {
@@ -48,56 +38,25 @@ func mapHistoryRow(row HistoryRow) HistoryEntry {
 		entry.TopLoadKg = top.ActualLoadKg
 		entry.TopRpe = top.ActualRpe
 	}
-
-	indexByLog := make(map[uuid.UUID]int32, len(row.SetLogs))
-	for i := range row.SetLogs {
-		indexByLog[row.SetLogs[i].ID] = int32(i)
-	}
-	for _, v := range row.Videos {
-		idx, ok := indexByLog[v.SetLogID]
-		if !ok {
-			continue
-		}
-		set := row.SetLogs[idx]
-		entry.Videos = append(entry.Videos, HistoryVideo{
-			ID:          v.ID,
-			SetIndex:    idx,
-			Reps:        set.RepsActual,
-			LoadKg:      set.ActualLoadKg,
-			Rpe:         set.ActualRpe,
-			DurationSec: v.DurationSec,
-			Note:        v.Note,
-		})
-	}
-	slices.SortFunc(entry.Videos, func(a, b HistoryVideo) int {
-		return cmp.Compare(a.SetIndex, b.SetIndex)
-	})
-
 	return entry
 }
 
-func hasActuals(l *generated.SetLog) bool {
-	return l.RepsActual != nil || l.ActualLoadKg != nil
+// heavier compares by load, then reps; a missing value ranks lowest.
+func heavier(a, b *LoggedSet) bool {
+	return cmp.Or(
+		compareOptional(a.ActualLoadKg, b.ActualLoadKg),
+		compareOptional(a.RepsActual, b.RepsActual),
+	) > 0
 }
 
-func heavier(a, b *generated.SetLog) bool {
-	al, bl := f(a.ActualLoadKg), f(b.ActualLoadKg)
-	if al != bl {
-		return al > bl
-	}
-	return i(a.RepsActual) > i(b.RepsActual)
-}
-
-func f(p *float64) float64 {
-	if p == nil {
+func compareOptional[T cmp.Ordered](a, b *T) int {
+	switch {
+	case a == nil && b == nil:
+		return 0
+	case a == nil:
 		return -1
+	case b == nil:
+		return 1
 	}
-	return *p
-}
-
-func i(p *int32) int32 {
-	if p == nil {
-		return -1
-	}
-	return *p
+	return cmp.Compare(*a, *b)
 }

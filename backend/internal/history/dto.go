@@ -14,38 +14,35 @@ type HistoryPage struct {
 } // @name HistoryPage
 
 type HistoryEntry struct {
-	ID             uuid.UUID      `json:"id"`
-	SessionID      uuid.UUID      `json:"session_id"`
-	Date           time.Time      `json:"date"`
-	SessionName    *string        `json:"session_name,omitempty"`
-	ProgramName    *string        `json:"program_name,omitempty"`
-	Exercise       string         `json:"exercise"`
-	PrimaryMuscles []string       `json:"primary_muscles"`
-	Sets           int32          `json:"sets"`
-	Reps           *int32         `json:"reps,omitempty"`
-	TopLoadKg      *float64       `json:"top_load_kg,omitempty"`
-	TopRpe         *float64       `json:"top_rpe,omitempty"`
-	Videos         []HistoryVideo `json:"videos"`
+	ID          uuid.UUID      `json:"id"`
+	SessionID   uuid.UUID      `json:"session_id"`
+	Date        time.Time      `json:"date"`
+	SessionName *string        `json:"session_name,omitempty"`
+	Exercise    string         `json:"exercise"`
+	Sets        int32          `json:"sets"`
+	Reps        *int32         `json:"reps,omitempty"`
+	TopLoadKg   *float64       `json:"top_load_kg,omitempty"`
+	TopRpe      *float64       `json:"top_rpe,omitempty"`
+	Videos      []HistoryVideo `json:"videos"`
 } // @name HistoryEntry
 
 type HistoryVideo struct {
-	ID          uuid.UUID `json:"id"`
-	SetIndex    int32     `json:"set_index"`
-	Reps        *int32    `json:"reps,omitempty"`
-	LoadKg      *float64  `json:"load_kg,omitempty"`
-	Rpe         *float64  `json:"rpe,omitempty"`
-	DurationSec *float64  `json:"duration_sec,omitempty"`
-	Note        *string   `json:"note,omitempty"`
+	ID       uuid.UUID `json:"id"`
+	SetIndex int32     `json:"set_index"`
+	Reps     *int32    `json:"reps,omitempty"`
+	LoadKg   *float64  `json:"load_kg,omitempty"`
+	Rpe      *float64  `json:"rpe,omitempty"`
+	Note     *string   `json:"note,omitempty"`
 } // @name HistoryVideo
 
 type ListParams struct {
-	Limit   int32
-	Offset  int32
-	Query   string
-	Muscle  string
-	Filmed  bool
-	From    *time.Time
-	To      *time.Time
-	OrderBy string // field to sort by: date, weight, exercise
-	Order   string // direction: asc, desc
+	Limit   int32      `form:"limit"`
+	Offset  int32      `form:"offset"`
+	Query   string     `form:"q"`
+	Muscle  string     `form:"muscle"`
+	Filmed  bool       `form:"filmed"`
+	From    *time.Time `form:"from"`
+	To      *time.Time `form:"to"`
+	OrderBy string     `form:"orderBy"`
+	Order   string     `form:"order"`
 }

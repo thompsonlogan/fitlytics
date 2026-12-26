@@ -47,18 +47,6 @@ export interface HistoryEntry {
     id?: string;
     /**
      * 
-     * @type {Array<string>}
-     * @memberof HistoryEntry
-     */
-    primaryMuscles?: Array<string>;
-    /**
-     * 
-     * @type {string}
-     * @memberof HistoryEntry
-     */
-    programName?: string;
-    /**
-     * 
      * @type {number}
      * @memberof HistoryEntry
      */
@@ -121,8 +109,6 @@ export function HistoryEntryFromJSONTyped(json: any, ignoreDiscriminator: boolea
         'date': json['date'] == null ? undefined : json['date'],
         'exercise': json['exercise'] == null ? undefined : json['exercise'],
         'id': json['id'] == null ? undefined : json['id'],
-        'primaryMuscles': json['primary_muscles'] == null ? undefined : json['primary_muscles'],
-        'programName': json['program_name'] == null ? undefined : json['program_name'],
         'reps': json['reps'] == null ? undefined : json['reps'],
         'sessionId': json['session_id'] == null ? undefined : json['session_id'],
         'sessionName': json['session_name'] == null ? undefined : json['session_name'],
@@ -147,8 +133,6 @@ export function HistoryEntryToJSONTyped(value?: HistoryEntry | null, ignoreDiscr
         'date': value['date'],
         'exercise': value['exercise'],
         'id': value['id'],
-        'primary_muscles': value['primaryMuscles'],
-        'program_name': value['programName'],
         'reps': value['reps'],
         'session_id': value['sessionId'],
         'session_name': value['sessionName'],

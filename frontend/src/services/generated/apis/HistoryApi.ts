@@ -43,7 +43,7 @@ export interface ApiHistoryGetRequest {
 export class HistoryApi extends runtime.BaseAPI {
 
     /**
-     * Returns the caller\'s own logged exercise-performances (one row per session_exercise with at least one performed working set), newest first by default. Owner-scoped: always the authenticated user\'s own log. Supports full-text search on the exercise name, a primary-muscle filter, a filmed-only toggle, a session date range, sort by date/weight/exercise, and server-side paging. Loads are returned in kg.
+     * One entry per exercise the caller performed in a session, warm-ups excluded, with its top set. Newest first by default. Loads are in kg.
      * List the athlete\'s training history
      */
     async apiHistoryGetRaw(requestParameters: ApiHistoryGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<HistoryPage>> {
@@ -102,7 +102,7 @@ export class HistoryApi extends runtime.BaseAPI {
     }
 
     /**
-     * Returns the caller\'s own logged exercise-performances (one row per session_exercise with at least one performed working set), newest first by default. Owner-scoped: always the authenticated user\'s own log. Supports full-text search on the exercise name, a primary-muscle filter, a filmed-only toggle, a session date range, sort by date/weight/exercise, and server-side paging. Loads are returned in kg.
+     * One entry per exercise the caller performed in a session, warm-ups excluded, with its top set. Newest first by default. Loads are in kg.
      * List the athlete\'s training history
      */
     async apiHistoryGet(requestParameters: ApiHistoryGetRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<HistoryPage> {

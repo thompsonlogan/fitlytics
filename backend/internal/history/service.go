@@ -42,8 +42,12 @@ func (s *service) List(ctx context.Context, ownerUserID uuid.UUID, p ListParams)
 		return nil, fmt.Errorf("list history: %w", err)
 	}
 
+	entries := make([]HistoryEntry, len(rows))
+	for i, row := range rows {
+		entries[i] = mapHistoryRow(row)
+	}
 	return &HistoryPage{
-		Entries: mapHistoryRows(rows),
+		Entries: entries,
 		Total:   total,
 		Limit:   p.Limit,
 		Offset:  p.Offset,
