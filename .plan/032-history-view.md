@@ -1,6 +1,6 @@
 # 032 — History view (athlete training log)
 
-Status: TODO · Priority: P2 · Effort: L
+Status: DONE · Priority: P2 · Effort: L
 
 ## Workflow & review governance (READ FIRST)
 
@@ -266,6 +266,10 @@ Tests: set-switching, note vs no-note, single vs multi-video.
 **STOP — review before commit.**
 
 ### Step 8 — mobile fork
+
+> As built: no `mobile-history.tsx`, since CLAUDE.md forbids page forks. The fork sits
+> lower, at `mobile-history-toolbar.tsx` and `mobile-lift-card.tsx`; both share
+> `use-history-table.ts` and the same controls as desktop.
 
 - `mobile-history.tsx` + `mobile-lift-card.tsx` — card list + a sort/range bottom
   sheet + full-screen video sheet, following the existing mobile fork exemplars

@@ -9,8 +9,10 @@ vi.mock(
 )
 
 import { HistoryPage } from "@/routes/history"
+import { MOBILE_MAX_WIDTH } from "@/lib/breakpoints"
 import { ServiceContext } from "@/services/context"
 import type { ServiceApis } from "@/services/data"
+import { setViewportWidth } from "@/test/mocks/match-media-mock"
 import type { ApiHistoryGetRequest, HistoryEntry, HistoryPage as Page } from "@/services/generated"
 
 const ENTRY: HistoryEntry = {
@@ -123,5 +125,20 @@ describe("HistoryPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(await screen.findByText("No logged lifts yet")).toBeInTheDocument()
+  })
+
+  it("on a phone, shows cards and filters from a sheet", async () => {
+    setViewportWidth(MOBILE_MAX_WIDTH)
+    const { lastRequest, user } = setup()
+    expect((await screen.findByText("Comp Squat")).closest("li")).toBeInTheDocument()
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Filters" }))
+    await user.click(await screen.findByRole("button", { name: "Filmed only" }))
+    await waitFor(() => expect(lastRequest().filmed).toBe(true))
+
+    await user.click(await screen.findByRole("button", { name: "Show 60 lifts" }))
+    await waitFor(() => expect(screen.queryByText("Filter and sort")).not.toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Filters, 1 active" })).toBeInTheDocument()
   })
 })
