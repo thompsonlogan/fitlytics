@@ -1,16 +1,13 @@
-import { useState } from "react"
-
 import { RotateCw } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
 import { HistoryLog } from "@/components/history/history-log"
-import { useHistory, type HistoryParams } from "@/hooks/use-history"
-
-const DEFAULT_PARAMS: HistoryParams = { orderBy: "date", order: "desc", limit: 25, offset: 0 }
+import { HistoryPager } from "@/components/history/history-pager"
+import { HistoryToolbar } from "@/components/history/history-toolbar"
+import { useHistoryTable } from "@/components/history/use-history-table"
+import { Button } from "@/components/ui/button"
 
 export function HistoryPage() {
-  const [params] = useState<HistoryParams>(DEFAULT_PARAMS)
-  const { data, isLoading, isError, refetch } = useHistory(params)
+  const history = useHistoryTable()
 
   return (
     <main className="min-h-0 overflow-y-auto px-4 py-6 md:px-6">
@@ -20,22 +17,29 @@ export function HistoryPage() {
           <p className="text-sm text-muted-foreground">Your training log — every logged lift.</p>
         </header>
 
-        {isError ? (
+        <HistoryToolbar history={history} />
+
+        {history.isError ? (
           <div className="flex max-w-sm flex-col items-start gap-3">
             <p className="text-sm text-muted-foreground">
               We couldn't load your history. This is usually temporary — give it another try.
             </p>
-            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
               <RotateCw />
               Try again
             </Button>
           </div>
         ) : (
-          <HistoryLog
-            entries={data?.entries ?? []}
-            total={data?.total ?? 0}
-            isLoading={isLoading || !data}
-          />
+          <>
+            <HistoryLog history={history} />
+            <HistoryPager
+              total={history.total}
+              limit={history.limit}
+              offset={history.offset}
+              onLimitChange={history.setLimit}
+              onOffsetChange={history.setOffset}
+            />
+          </>
         )}
       </div>
     </main>

@@ -1,0 +1,127 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+
+vi.mock(
+  "lucide-react",
+  async () => await vi.importActual<typeof import("lucide-react")>("lucide-react")
+)
+
+import { HistoryPage } from "@/routes/history"
+import { ServiceContext } from "@/services/context"
+import type { ServiceApis } from "@/services/data"
+import type { ApiHistoryGetRequest, HistoryEntry, HistoryPage as Page } from "@/services/generated"
+
+const ENTRY: HistoryEntry = {
+  id: "e1",
+  sessionId: "s1",
+  date: "2026-09-04T12:00:00Z",
+  exercise: "Comp Squat",
+  sets: 3,
+  reps: 2,
+  topLoadKg: 151.95,
+  topRpe: 9,
+  videos: [],
+}
+
+function setup(page: Partial<Page> = {}) {
+  const get = vi.fn(async (req: ApiHistoryGetRequest) => ({
+    entries: [ENTRY],
+    total: 60,
+    limit: req.limit,
+    offset: req.offset,
+    ...page,
+  }))
+  const apis = {
+    historyApi: { apiHistoryGet: get },
+    referenceApi: { apiReferenceMusclesGet: vi.fn(async () => ({ muscles: ["front_delts"] })) },
+    programsApi: { apiProgramsGet: vi.fn(async () => []) },
+  } as unknown as ServiceApis
+
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ServiceContext.Provider value={{ apis }}>
+        <HistoryPage />
+      </ServiceContext.Provider>
+    </QueryClientProvider>
+  )
+  return { get, lastRequest: () => get.mock.lastCall![0], user: userEvent.setup() }
+}
+
+describe("HistoryPage", () => {
+  it("lists the log newest first, in lb", async () => {
+    const { lastRequest } = setup()
+    const row = (await screen.findByText("Comp Squat")).closest("tr")!
+    expect(within(row).getByText("335 lb")).toBeInTheDocument()
+    expect(lastRequest()).toMatchObject({ orderBy: "date", order: "desc", limit: 25, offset: 0 })
+  })
+
+  it("pages through the server and stops at the ends", async () => {
+    const { lastRequest, user } = setup()
+    expect(await screen.findByText("1–25 of 60")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled()
+
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    expect(await screen.findByText("51–60 of 60")).toBeInTheDocument()
+    expect(lastRequest().offset).toBe(50)
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+  })
+
+  it("returns to page 1 when a filter, the sort or the page size changes", async () => {
+    const { lastRequest, user } = setup()
+    const nextPage = async () => {
+      await user.click(await screen.findByRole("button", { name: "Next page" }))
+      await waitFor(() => expect(lastRequest().offset).toBeGreaterThan(0))
+    }
+
+    await nextPage()
+    await user.click(await screen.findByRole("menuitem", { name: /Front delts/ }))
+    await waitFor(() => expect(lastRequest()).toMatchObject({ muscle: "front_delts", offset: 0 }))
+
+    await nextPage()
+    await user.click(screen.getByRole("button", { name: "Filmed only" }))
+    await waitFor(() => expect(lastRequest()).toMatchObject({ filmed: true, offset: 0 }))
+
+    await nextPage()
+    await user.click(screen.getByRole("menuitem", { name: /Weight/ }))
+    await waitFor(() =>
+      expect(lastRequest()).toMatchObject({ orderBy: "weight", order: "desc", offset: 0 })
+    )
+
+    await nextPage()
+    await user.click(screen.getByRole("menuitem", { name: "50" }))
+    await waitFor(() => expect(lastRequest()).toMatchObject({ limit: 50, offset: 0 }))
+  })
+
+  it("debounces search into one trimmed request", async () => {
+    const { get, lastRequest, user } = setup()
+    await screen.findByText("Comp Squat")
+    await user.type(screen.getByLabelText("Search exercises"), "squat ")
+    await waitFor(() => expect(lastRequest().q).toBe("squat"))
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it("applies a date preset", async () => {
+    const { lastRequest, user } = setup()
+    await user.click(await screen.findByRole("button", { name: "Date range: All time" }))
+    expect(screen.queryByRole("button", { name: "This block" })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole("button", { name: "Last 30 days" }))
+    await waitFor(() => expect(lastRequest().from).toBeInstanceOf(Date))
+    expect(lastRequest().to).toBeInstanceOf(Date)
+  })
+
+  it("separates an empty log from filters that match nothing", async () => {
+    const { user } = setup({ entries: [], total: 0 })
+    expect(await screen.findByText("No logged lifts yet")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Filmed only" }))
+    expect(await screen.findByText("No lifts match")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(await screen.findByText("No logged lifts yet")).toBeInTheDocument()
+  })
+})
