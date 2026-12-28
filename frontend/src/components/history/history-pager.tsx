@@ -11,7 +11,7 @@ type HistoryPagerProps = {
   onOffsetChange: (offset: number) => void
 }
 
-const PAGE_SIZES = [10, 25, 50, 100].map((n) => ({ value: n, label: String(n) }))
+const PAGE_SIZES = [10, 15, 25, 50, 100].map((n) => ({ value: n, label: String(n) }))
 
 export function HistoryPager({
   total,

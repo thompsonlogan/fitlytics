@@ -37,8 +37,8 @@ const COLUMNS = [
     header: "Exercise",
     cell: ({ row: { original: e } }) => (
       <>
-        <div className="font-medium">{e.exercise}</div>
-        {e.sessionName && <div className="text-xs text-muted-foreground">{e.sessionName}</div>}
+        <span className="font-medium">{e.exercise}</span>
+        {e.sessionName && <span className="text-xs text-muted-foreground"> · {e.sessionName}</span>}
       </>
     ),
   }),

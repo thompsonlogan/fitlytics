@@ -37,7 +37,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 // @Param        to       query     string  false  "Latest session start, inclusive (RFC 3339)"    Format(date-time)
 // @Param        orderBy  query     string  false  "Field to sort by"  Enums(date, weight, exercise)  default(date)
 // @Param        order    query     string  false  "Sort direction"    Enums(asc, desc)               default(desc)
-// @Param        limit    query     int     false  "Page size (default 25, max 100)"
+// @Param        limit    query     int     false  "Page size (default 15, max 100)"
 // @Param        offset   query     int     false  "Rows to skip (default 0)"
 // @Success      200  {object}  HistoryPage
 // @Failure      400  {object}  apierr.ProblemDetails  "invalid query parameter"

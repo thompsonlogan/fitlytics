@@ -6,13 +6,7 @@ import type { DateRange } from "react-day-picker"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import {
-  ALL_TIME,
-  customRange,
-  lastDays,
-  rangeLabel,
-  type HistoryRange,
-} from "@/lib/history-range"
+import { ALL_TIME, customRange, lastDays, rangeLabel, type HistoryRange } from "@/lib/history-range"
 import { cn } from "@/lib/utils"
 
 type DateRangePickerProps = {
@@ -52,7 +46,10 @@ export function DateRangePicker({ value, blockRange, onChange, className }: Date
       <PopoverTrigger
         aria-label={`Date range: ${rangeLabel(value)}`}
         render={
-          <Button variant="outline" className={cn("justify-start gap-1.5 font-normal", className)} />
+          <Button
+            variant="outline"
+            className={cn("justify-start gap-1.5 font-normal", className)}
+          />
         }
       >
         <CalendarDays className="size-3.5 text-muted-foreground" />

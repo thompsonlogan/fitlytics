@@ -143,7 +143,7 @@ repo test setup), `mapper_test.go` for aggregation edge cases.
 
 ### Step 2 — service (with tests)
 
-`history/service.go` — validate + clamp params (default `limit` 25, cap 100;
+`history/service.go` — validate + clamp params (default `limit` 15, cap 100;
 `offset` ≥ 0; whitelist `sort ∈ {date,weight,exercise}`, `dir ∈ {asc,desc}`;
 `from ≤ to`), call the repo, map to `HistoryPage`. Mirror `sessions/service.go`
 validation/error-wrapping style (`apierr.ErrInvalidInput`). `service_test.go`

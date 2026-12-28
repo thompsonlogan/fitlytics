@@ -24,7 +24,7 @@ func NewService(repo Repository) Service {
 }
 
 const (
-	defaultLimit = 25
+	defaultLimit = 15
 	maxLimit     = 100
 )
 

@@ -31,7 +31,7 @@ func TestService_NormalizesParams(t *testing.T) {
 		in, want ListParams
 	}{
 		{"defaults", ListParams{},
-			ListParams{Limit: 25, OrderBy: "date", Order: "desc"}},
+			ListParams{Limit: 15, OrderBy: "date", Order: "desc"}},
 		{"clamps paging", ListParams{Limit: 500, Offset: -3},
 			ListParams{Limit: 100, OrderBy: "date", Order: "desc"}},
 		{"keeps valid values, trims search", ListParams{Limit: 40, Offset: 10, Query: " squat ", Muscle: "quads", Filmed: true, OrderBy: "weight", Order: "asc"},

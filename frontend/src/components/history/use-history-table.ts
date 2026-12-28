@@ -29,7 +29,7 @@ const DEFAULT_QUERY: Query = {
   ...NO_FILTERS,
   orderBy: "date",
   order: "desc",
-  limit: 25,
+  limit: 15,
   offset: 0,
 }
 

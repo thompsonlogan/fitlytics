@@ -30,7 +30,7 @@ const ENTRY: HistoryEntry = {
 function setup(page: Partial<Page> = {}) {
   const get = vi.fn(async (req: ApiHistoryGetRequest) => ({
     entries: [ENTRY],
-    total: 60,
+    total: 40,
     limit: req.limit,
     offset: req.offset,
     ...page,
@@ -58,18 +58,18 @@ describe("HistoryPage", () => {
     const { lastRequest } = setup()
     const row = (await screen.findByText("Comp Squat")).closest("tr")!
     expect(within(row).getByText("335 lb")).toBeInTheDocument()
-    expect(lastRequest()).toMatchObject({ orderBy: "date", order: "desc", limit: 25, offset: 0 })
+    expect(lastRequest()).toMatchObject({ orderBy: "date", order: "desc", limit: 15, offset: 0 })
   })
 
   it("pages through the server and stops at the ends", async () => {
     const { lastRequest, user } = setup()
-    expect(await screen.findByText("1–25 of 60")).toBeInTheDocument()
+    expect(await screen.findByText("1–15 of 40")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled()
 
     await user.click(screen.getByRole("button", { name: "Next page" }))
     await user.click(screen.getByRole("button", { name: "Next page" }))
-    expect(await screen.findByText("51–60 of 60")).toBeInTheDocument()
-    expect(lastRequest().offset).toBe(50)
+    expect(await screen.findByText("31–40 of 40")).toBeInTheDocument()
+    expect(lastRequest().offset).toBe(30)
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
   })
 
@@ -137,7 +137,7 @@ describe("HistoryPage", () => {
     await user.click(await screen.findByRole("button", { name: "Filmed only" }))
     await waitFor(() => expect(lastRequest().filmed).toBe(true))
 
-    await user.click(await screen.findByRole("button", { name: "Show 60 lifts" }))
+    await user.click(await screen.findByRole("button", { name: "Show 40 lifts" }))
     await waitFor(() => expect(screen.queryByText("Filter and sort")).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Filters, 1 active" })).toBeInTheDocument()
   })
