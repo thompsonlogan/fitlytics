@@ -4,13 +4,17 @@
 export function probeDuration(file: File): Promise<number | undefined> {
   return new Promise((resolve) => {
     const el = document.createElement("video")
+    const url = URL.createObjectURL(file)
     el.preload = "metadata"
     el.onloadedmetadata = () => {
       const d = el.duration
-      URL.revokeObjectURL(el.src)
+      URL.revokeObjectURL(url)
       resolve(Number.isFinite(d) ? d : undefined)
     }
-    el.onerror = () => resolve(undefined)
-    el.src = URL.createObjectURL(file)
+    el.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve(undefined)
+    }
+    el.src = url
   })
 }
