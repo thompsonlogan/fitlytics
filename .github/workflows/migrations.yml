@@ -127,7 +127,7 @@ jobs:
       # 5. Regenerate the database-first Go models and reject schema drift.
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - name: Generated models are in sync with the schema
         working-directory: backend
