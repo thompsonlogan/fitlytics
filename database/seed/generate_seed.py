@@ -366,7 +366,7 @@ def build():
     grp_rows = []
     pset_rows = []
     sess_rows = []
-    sex_rows = []
+    sess_ex_rows = []
     setlog_rows = []
 
     # program_blocks
@@ -428,9 +428,9 @@ def build():
                 rest_s = next((row["rest_s"] for row in ex["rows"] if row["rest_s"]), None)
                 pex_rows.append((pex_id, day_id, ex_seq, ex["ex_id"], None, rest_s))
 
-                sex_id = uid("sex", week_no, dseq, ex_seq)
+                sess_ex_id = uid("sex", week_no, dseq, ex_seq)
                 se_rows_local.append(
-                    (sex_id, sess_id, ex_seq, ex["ex_id"], ex["disp"], None, None)
+                    (sess_ex_id, sess_id, ex_seq, ex["ex_id"], ex["disp"], None, None)
                 )
 
                 grp_seq = 0
@@ -468,7 +468,7 @@ def build():
                             completed_at = dt_at(week_no, cal_idx, 17, 36) if logged else None
                             sl_rows_local.append(
                                 (uid("setlog", week_no, dseq, ex_seq, grp_seq, s),
-                                 sex_id, USER_ID, ex["ex_id"], sl_seq, "working",
+                                 sess_ex_id, USER_ID, ex["ex_id"], sl_seq, "working",
                                  cellw["reps_min"], cellw["reps_max"],
                                  load_kg, cellw["rpe"], cellw["itext"],
                                  reps_actual if logged else None,
@@ -483,12 +483,12 @@ def build():
                     (sess_id, USER_ID, day_id, PROGRAM_NAME, f"Day {day_no}", "completed",
                      dt_at(week_no, cal_idx, 17, 30), dt_at(week_no, cal_idx, 18, 45), None)
                 )
-                sex_rows.extend(se_rows_local)
+                sess_ex_rows.extend(se_rows_local)
                 setlog_rows.extend(sl_rows_local)
 
     return dict(
         blocks=blocks_rows, weeks=weeks_rows, days=days_rows, pex=pex_rows,
-        grp=grp_rows, pset=pset_rows, sess=sess_rows, sex=sex_rows, setlog=setlog_rows,
+        grp=grp_rows, pset=pset_rows, sess=sess_rows, sess_ex=sess_ex_rows, setlog=setlog_rows,
     )
 
 
@@ -566,7 +566,7 @@ def main():
     out.append(table(
         ["id", "session_id", "sequence", "exercise_id", "exercise_name_snapshot",
          "sub_snapshot", "rest_seconds_snapshot"],
-        d["sex"], "session_exercises",
+        d["sess_ex"], "session_exercises",
     ))
     out.append("\n")
     out.append(table(
@@ -582,7 +582,7 @@ def main():
 
     # Console summary
     print(f"wrote {SEED}")
-    for k in ("blocks", "weeks", "days", "pex", "grp", "pset", "sess", "sex", "setlog"):
+    for k in ("blocks", "weeks", "days", "pex", "grp", "pset", "sess", "sess_ex", "setlog"):
         print(f"  {k:8s}: {len(d[k])}")
 
 

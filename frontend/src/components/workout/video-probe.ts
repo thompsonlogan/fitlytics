@@ -10,7 +10,10 @@ export function probeDuration(file: File): Promise<number | undefined> {
       URL.revokeObjectURL(el.src)
       resolve(Number.isFinite(d) ? d : undefined)
     }
-    el.onerror = () => resolve(undefined)
+    el.onerror = () => {
+      URL.revokeObjectURL(el.src)
+      resolve(undefined)
+    }
     el.src = URL.createObjectURL(file)
   })
 }

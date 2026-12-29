@@ -4,7 +4,7 @@ Go API server for the Fitlytics workout tracking app. Built with [Gin](https://g
 
 ## Prerequisites
 
-- Go 1.25+
+- Go 1.26+
 - Docker & Docker Compose (for Postgres + Flyway)
 - [swag CLI](https://github.com/swaggo/swag) for Swagger generation (`make swagger-install`)
 
