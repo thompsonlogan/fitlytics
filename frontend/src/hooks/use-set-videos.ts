@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { HISTORY_QUERY_KEY } from "@/hooks/use-history"
+import { refreshHistory } from "@/hooks/use-history"
 import { useServices } from "@/services/context"
 import {
   type CreateVideoUploadResponse,
@@ -126,7 +126,7 @@ export function useUploadSetVideo() {
     // bytes move, so the list must be refetched even when the upload fails.
     onSettled: (_data, _error, vars) => {
       queryClient.invalidateQueries({ queryKey: sessionVideosQueryKey(vars.sessionId) })
-      queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY })
+      refreshHistory(queryClient)
     },
   })
 }
@@ -143,7 +143,7 @@ export function useDeleteSetVideo() {
     },
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: sessionVideosQueryKey(vars.sessionId) })
-      queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY })
+      refreshHistory(queryClient)
     },
   })
 }
@@ -159,7 +159,7 @@ export function useUpdateVideoNote() {
       videosApi.apiVideosVideoIdPatch({ videoId: vars.videoId, body: { note: vars.note } }),
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: sessionVideosQueryKey(vars.sessionId) })
-      queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY })
+      refreshHistory(queryClient)
     },
   })
 }

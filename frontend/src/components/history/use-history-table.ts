@@ -41,7 +41,7 @@ export function useHistoryTable() {
   const [openEntry, setOpenEntry] = useState<HistoryEntry | null>(null)
   const debounce = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  const { data, isLoading, isError, isPlaceholderData, refetch } = useHistory({
+  const { data, isLoading, isError, isFetching, isPlaceholderData, refetch } = useHistory({
     q: query.q || undefined,
     muscle: query.muscle ?? undefined,
     filmed: query.filmed || undefined,
@@ -54,6 +54,15 @@ export function useHistoryTable() {
   })
   const { data: muscles } = useMuscles()
   const { data: programs } = usePrograms()
+
+  // The log can shrink below the current page; fall back to the last one.
+  if (data && !isFetching && !isPlaceholderData && query.offset > 0) {
+    const total = data.total ?? 0
+    if (query.offset >= total) {
+      const lastPage = Math.max(0, Math.ceil(total / query.limit) - 1)
+      setQuery({ ...query, offset: lastPage * query.limit })
+    }
+  }
 
   // Anything but a page step changes which rows match, so it returns to page 1.
   const update = (patch: Partial<Omit<Query, "offset">>) =>
@@ -79,6 +88,7 @@ export function useHistoryTable() {
     total: data?.total ?? 0,
     isLoading,
     isError,
+    isFetching,
     isStale: isPlaceholderData,
     refetch,
 

@@ -37,7 +37,7 @@ export function HistoryPage() {
               total={history.total}
               limit={history.limit}
               offset={history.offset}
-              isStale={history.isStale}
+              isFetching={history.isFetching}
               onLimitChange={history.setLimit}
               onOffsetChange={history.setOffset}
             />

@@ -7,8 +7,8 @@ type HistoryPagerProps = {
   total: number
   limit: number
   offset: number
-  // The total belongs to the previous query, so it can't say what comes next.
-  isStale: boolean
+  // The total may be about to change, so it can't say whether a next page exists.
+  isFetching: boolean
   onLimitChange: (limit: number) => void
   onOffsetChange: (offset: number) => void
 }
@@ -19,7 +19,7 @@ export function HistoryPager({
   total,
   limit,
   offset,
-  isStale,
+  isFetching,
   onLimitChange,
   onOffsetChange,
 }: HistoryPagerProps) {
@@ -58,7 +58,7 @@ export function HistoryPager({
         variant="outline"
         size="icon-sm"
         aria-label="Next page"
-        disabled={isStale || last >= total}
+        disabled={isFetching || last >= total}
         onClick={() => onOffsetChange(offset + limit)}
         className="size-11 md:size-7"
       >

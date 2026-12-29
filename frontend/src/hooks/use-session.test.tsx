@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { renderHook, waitFor } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import { countPending, sessionQueryKey, useLogSet, useLogSetBatch } from "./use-session"
@@ -182,6 +182,23 @@ describe("history freshness", () => {
       expect(queryClient.getQueryState(historyKey)?.isInvalidated).toBe(false)
       await save()
       expect(queryClient.getQueryState(historyKey)?.isInvalidated).toBe(true)
+    }
+
+    // History's first request can also still be running, holding pre-save data.
+    for (const [i, save] of saves.entries()) {
+      let resolveStale!: (value: string) => void
+      const queryFn = vi
+        .fn<() => Promise<string>>()
+        .mockImplementationOnce(() => new Promise((r) => (resolveStale = r)))
+        .mockResolvedValue("fresh")
+      const observer = new QueryObserver(queryClient, { queryKey: [...HISTORY_QUERY_KEY, i], queryFn })
+      const unsubscribe = observer.subscribe(() => {})
+
+      await save()
+      resolveStale("stale")
+      await waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false))
+      expect(observer.getCurrentResult().data).toBe("fresh")
+      unsubscribe()
     }
   })
 })

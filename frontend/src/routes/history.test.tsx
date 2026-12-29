@@ -8,6 +8,7 @@ vi.mock(
   async () => await vi.importActual<typeof import("lucide-react")>("lucide-react")
 )
 
+import { HISTORY_QUERY_KEY } from "@/hooks/use-history"
 import { HistoryPage } from "@/routes/history"
 import { MOBILE_MAX_WIDTH } from "@/lib/breakpoints"
 import { ServiceContext } from "@/services/context"
@@ -41,16 +42,15 @@ function setup(page: Partial<Page> = {}) {
     programsApi: { apiProgramsGet: vi.fn(async () => []) },
   } as unknown as ServiceApis
 
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <ServiceContext.Provider value={{ apis }}>
         <HistoryPage />
       </ServiceContext.Provider>
     </QueryClientProvider>
   )
-  return { get, lastRequest: () => get.mock.lastCall![0], user: userEvent.setup() }
+  return { client, get, lastRequest: () => get.mock.lastCall![0], user: userEvent.setup() }
 }
 
 describe("HistoryPage", () => {
@@ -120,6 +120,44 @@ describe("HistoryPage", () => {
     expect(signal.aborted).toBe(false)
     await user.click(screen.getByRole("button", { name: "Filmed only" }))
     expect(signal.aborted).toBe(true)
+  })
+
+  it("can't page past a cached filter until its refresh lands", async () => {
+    const { get, lastRequest, user } = setup()
+    const next = await screen.findByRole("button", { name: "Next page" })
+    const filmed = screen.getByRole("button", { name: "Filmed only" })
+    await user.click(filmed)
+    await waitFor(() => expect(next).toBeEnabled())
+
+    let resolve!: (page: Page) => void
+    get.mockImplementationOnce(() => new Promise((r) => (resolve = r)))
+    await user.click(filmed)
+    expect(screen.getByText("1–15 of 40")).toBeInTheDocument()
+    expect(next).toBeDisabled()
+    await user.click(next)
+
+    resolve({ entries: [ENTRY], total: 1 })
+    expect(await screen.findByText("1–1 of 1")).toBeInTheDocument()
+    expect(screen.getByText("Comp Squat")).toBeInTheDocument()
+    expect(lastRequest().offset).toBe(0)
+  })
+
+  it("falls back to the last page when the log shrinks below the current one", async () => {
+    const { client, get, lastRequest, user } = setup()
+    const next = await screen.findByRole("button", { name: "Next page" })
+    await user.click(next)
+    await waitFor(() => expect(next).toBeEnabled())
+    await user.click(next)
+    expect(await screen.findByText("31–40 of 40")).toBeInTheDocument()
+
+    get.mockImplementation(async ({ offset = 0 }) => ({
+      entries: offset < 20 ? [ENTRY] : [],
+      total: 20,
+    }))
+    await client.invalidateQueries({ queryKey: HISTORY_QUERY_KEY })
+    expect(await screen.findByText("16–20 of 20")).toBeInTheDocument()
+    expect(await screen.findByText("Comp Squat")).toBeInTheDocument()
+    expect(lastRequest().offset).toBe(15)
   })
 
   it("debounces search into one trimmed request", async () => {

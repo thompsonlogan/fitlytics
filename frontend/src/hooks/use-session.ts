@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { dayCompletionsQueryKey } from "@/hooks/use-day-completions"
-import { HISTORY_QUERY_KEY } from "@/hooks/use-history"
+import { refreshHistory } from "@/hooks/use-history"
 import { isResponseErrorWithStatus } from "@/services/api-error"
 import { useServices } from "@/services/context"
 import {
@@ -164,7 +164,7 @@ export function useLogSet(programId: string | undefined, programDayId: string | 
       })
     },
     onSuccess: (updated, vars) => {
-      void queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY })
+      refreshHistory(queryClient)
       if (!programId || !programDayId) return
 
       // Snapshot the cached session BEFORE applying the update so we can
@@ -245,7 +245,7 @@ export function useLogSetBatch(
       })
     },
     onSuccess: (updatedLogs, vars) => {
-      void queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY })
+      refreshHistory(queryClient)
       if (!programId || !programDayId) return
 
       const cacheKey = sessionQueryKey(programId, programDayId)
