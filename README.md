@@ -49,7 +49,7 @@ flowchart LR
 | Layer | Stack |
 |-------|-------|
 | Frontend | React 19 · TypeScript · Vite 7 · Tailwind 4 · shadcn/ui · TanStack Query · TanStack Table |
-| Backend | Go 1.25 · Gin · GORM · `log/slog` · `gorm/gen` (database-first models) |
+| Backend | Go 1.26 · Gin · GORM · `log/slog` · `gorm/gen` (database-first models) |
 | Database | Postgres 16 · Flyway (versioned + repeatable migrations) |
 | Auth | WorkOS AuthKit (JWT access tokens verified against WorkOS JWKS) |
 
@@ -57,7 +57,7 @@ flowchart LR
 
 - **Node 20.19+** (Vite 7)
 - **pnpm** — `pnpm-lock.yaml` is the lockfile of record
-- **Go 1.25+**
+- **Go 1.26+**
 - **Docker Desktop** (or Docker Engine + Compose v2)
 - A **WorkOS** account for protected routes — `/healthz` works without auth
 
