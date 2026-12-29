@@ -15,6 +15,7 @@ export * from './HistoryVideo';
 export * from './MeResponse';
 export * from './MuscleList';
 export * from './ProblemDetails';
+export * from './ProgramBlockRangeResponse';
 export * from './ProgramBlockResponse';
 export * from './ProgramDayResponse';
 export * from './ProgramExerciseResponse';

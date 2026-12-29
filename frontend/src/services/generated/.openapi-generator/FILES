@@ -23,6 +23,7 @@ models/HistoryVideo.ts
 models/MeResponse.ts
 models/MuscleList.ts
 models/ProblemDetails.ts
+models/ProgramBlockRangeResponse.ts
 models/ProgramBlockResponse.ts
 models/ProgramDayResponse.ts
 models/ProgramExerciseResponse.ts

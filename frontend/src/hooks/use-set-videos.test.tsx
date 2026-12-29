@@ -10,6 +10,7 @@ import {
   sessionVideosQueryKey,
   useUploadSetVideo,
 } from "./use-set-videos"
+import { HISTORY_QUERY_KEY } from "./use-history"
 import { ServiceContext } from "@/services/context"
 import type { ServiceApis } from "@/services/data"
 import type { VideosApi } from "@/services/generated"
@@ -81,6 +82,7 @@ describe("useUploadSetVideo", () => {
       expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
         queryKey: sessionVideosQueryKey("s1"),
       })
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: HISTORY_QUERY_KEY })
     })
   })
 })

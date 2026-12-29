@@ -2,7 +2,7 @@ import { useRef, useState } from "react"
 
 import { useHistory } from "@/hooks/use-history"
 import { useMuscles } from "@/hooks/use-muscles"
-import { useWorkoutProgram } from "@/hooks/use-workout-program"
+import { usePrograms } from "@/hooks/use-programs"
 import { ALL_TIME, currentBlockRange, type HistoryRange } from "@/lib/history-range"
 import type {
   ApiHistoryGetOrderByEnum,
@@ -53,7 +53,7 @@ export function useHistoryTable() {
     offset: query.offset,
   })
   const { data: muscles } = useMuscles()
-  const { data: program } = useWorkoutProgram()
+  const { data: programs } = usePrograms()
 
   // Anything but a page step changes which rows match, so it returns to page 1.
   const update = (patch: Partial<Omit<Query, "offset">>) =>
@@ -88,7 +88,7 @@ export function useHistoryTable() {
     isFiltered: filterCount > 0 || query.q !== "",
 
     muscles: muscles ?? [],
-    blockRange: currentBlockRange(program),
+    blockRange: currentBlockRange(programs),
 
     openEntry,
     openVideos: setOpenEntry,

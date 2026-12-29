@@ -43,7 +43,7 @@ export interface ApiHistoryGetRequest {
 export class HistoryApi extends runtime.BaseAPI {
 
     /**
-     * One entry per exercise the caller performed in a session, warm-ups excluded, with its top set. Newest first by default. Loads are in kg.
+     * One entry per exercise the caller performed in a session, with its top set. Warm-ups and skipped sets don\'t count. Newest first by default. Loads are in kg.
      * List the athlete\'s training history
      */
     async apiHistoryGetRaw(requestParameters: ApiHistoryGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<HistoryPage>> {
@@ -102,7 +102,7 @@ export class HistoryApi extends runtime.BaseAPI {
     }
 
     /**
-     * One entry per exercise the caller performed in a session, warm-ups excluded, with its top set. Newest first by default. Loads are in kg.
+     * One entry per exercise the caller performed in a session, with its top set. Warm-ups and skipped sets don\'t count. Newest first by default. Loads are in kg.
      * List the athlete\'s training history
      */
     async apiHistoryGet(requestParameters: ApiHistoryGetRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<HistoryPage> {

@@ -28,7 +28,7 @@ const ENTRY: HistoryEntry = {
 }
 
 function setup(page: Partial<Page> = {}) {
-  const get = vi.fn(async (req: ApiHistoryGetRequest) => ({
+  const get = vi.fn(async (req: ApiHistoryGetRequest, _init?: RequestInit): Promise<Page> => ({
     entries: [ENTRY],
     total: 40,
     limit: req.limit,
@@ -97,6 +97,29 @@ describe("HistoryPage", () => {
     await nextPage()
     await user.click(screen.getByRole("menuitem", { name: "50" }))
     await waitFor(() => expect(lastRequest()).toMatchObject({ limit: 50, offset: 0 }))
+  })
+
+  it("can't page past a filter that is still loading, and cancels it when superseded", async () => {
+    const { get, lastRequest, user } = setup()
+    const next = await screen.findByRole("button", { name: "Next page" })
+
+    let resolve!: (page: Page) => void
+    get.mockImplementationOnce(() => new Promise((r) => (resolve = r)))
+    await user.click(screen.getByRole("button", { name: "Filmed only" }))
+    expect(next).toBeDisabled()
+    await user.click(next)
+    expect(lastRequest()).toMatchObject({ filmed: true, offset: 0 })
+
+    resolve({ entries: [ENTRY], total: 1 })
+    expect(await screen.findByText("1–1 of 1")).toBeInTheDocument()
+    expect(screen.getByText("Comp Squat")).toBeInTheDocument()
+
+    get.mockImplementationOnce(() => new Promise(() => {}))
+    await user.click(screen.getByRole("menuitem", { name: /Weight/ }))
+    const signal = get.mock.lastCall![1]!.signal!
+    expect(signal.aborted).toBe(false)
+    await user.click(screen.getByRole("button", { name: "Filmed only" }))
+    expect(signal.aborted).toBe(true)
   })
 
   it("debounces search into one trimmed request", async () => {

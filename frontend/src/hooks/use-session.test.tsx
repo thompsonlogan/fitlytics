@@ -3,8 +3,9 @@ import { renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
-import { countPending, sessionQueryKey, useLogSet } from "./use-session"
+import { countPending, sessionQueryKey, useLogSet, useLogSetBatch } from "./use-session"
 import { dayCompletionsQueryKey } from "./use-day-completions"
+import { HISTORY_QUERY_KEY } from "./use-history"
 import { ServiceContext } from "@/services/context"
 import type { ServiceApis } from "@/services/data"
 import type { SessionResponse, SessionExerciseResponse, SetLogResponse, SessionsApi } from "@/services/generated"
@@ -147,6 +148,40 @@ describe("useLogSet invalidation boundary", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(queryClient.invalidateQueries).not.toHaveBeenCalled()
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: dayCompletionsQueryKey("p"),
+    })
+  })
+})
+
+// Set-state saves are debounced, so they can fire after Today has unmounted.
+describe("history freshness", () => {
+  it("invalidates history when a save fires after the day view is gone", async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(sessionQueryKey("p", "d"), makeSession("s1", []))
+    const historyKey = [...HISTORY_QUERY_KEY, { limit: 15 }]
+    const log: SetLogResponse = { id: "log-1", state: "completed" }
+    const sessionsApi = {
+      apiSessionsSessionIdSetLogsSetLogIdPatch: vi.fn().mockResolvedValue(log),
+      apiSessionsSessionIdSetLogsPatch: vi.fn().mockResolvedValue([log]),
+    } as unknown as SessionsApi
+
+    const { result, unmount } = renderHook(
+      () => ({ one: useLogSet("p", "d"), batch: useLogSetBatch("p", "d") }),
+      { wrapper: makeWrapper(queryClient, sessionsApi) }
+    )
+    const { one, batch } = result.current
+    unmount()
+
+    const saves = [
+      () => one.mutateAsync({ setLogId: "log-1", body: { state: "completed" } }),
+      () => batch.mutateAsync({ updates: [{ setLogId: "log-1", body: { state: "completed" } }] }),
+    ]
+    for (const save of saves) {
+      queryClient.setQueryData(historyKey, { entries: [] })
+      expect(queryClient.getQueryState(historyKey)?.isInvalidated).toBe(false)
+      await save()
+      expect(queryClient.getQueryState(historyKey)?.isInvalidated).toBe(true)
+    }
   })
 })

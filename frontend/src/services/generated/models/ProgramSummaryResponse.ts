@@ -13,12 +13,26 @@
  */
 
 import { mapValues } from '../runtime';
+import type { ProgramBlockRangeResponse } from './ProgramBlockRangeResponse';
+import {
+    ProgramBlockRangeResponseFromJSON,
+    ProgramBlockRangeResponseFromJSONTyped,
+    ProgramBlockRangeResponseToJSON,
+    ProgramBlockRangeResponseToJSONTyped,
+} from './ProgramBlockRangeResponse';
+
 /**
  * 
  * @export
  * @interface ProgramSummaryResponse
  */
 export interface ProgramSummaryResponse {
+    /**
+     * Blocks that have weeks, in order.
+     * @type {Array<ProgramBlockRangeResponse>}
+     * @memberof ProgramSummaryResponse
+     */
+    blocks?: Array<ProgramBlockRangeResponse>;
     /**
      * 
      * @type {string}
@@ -74,6 +88,7 @@ export function ProgramSummaryResponseFromJSONTyped(json: any, ignoreDiscriminat
     }
     return {
         
+        'blocks': json['blocks'] == null ? undefined : ((json['blocks'] as Array<any>).map(ProgramBlockRangeResponseFromJSON)),
         'createdAt': json['created_at'] == null ? undefined : json['created_at'],
         'description': json['description'] == null ? undefined : json['description'],
         'id': json['id'] == null ? undefined : json['id'],
@@ -94,6 +109,7 @@ export function ProgramSummaryResponseToJSONTyped(value?: ProgramSummaryResponse
 
     return {
         
+        'blocks': value['blocks'] == null ? undefined : ((value['blocks'] as Array<any>).map(ProgramBlockRangeResponseToJSON)),
         'created_at': value['createdAt'],
         'description': value['description'],
         'id': value['id'],

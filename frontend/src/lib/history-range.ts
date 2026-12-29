@@ -1,4 +1,4 @@
-import { blockForWeek, computeTodayPosition, type Program } from "@/lib/program-data"
+import type { ProgramSummaryResponse } from "@/services/generated"
 
 export type HistoryRangePreset = "all" | "30d" | "90d" | "block" | "custom"
 
@@ -28,25 +28,29 @@ export function customRange(from: Date, to: Date): HistoryRange {
   return { preset: "custom", from: startOfDay(from), to: endOfDay(to) }
 }
 
-// The dates of the training block today falls in, or null when today is
-// outside the program (or the program has no start date).
+// The dates of the training block today falls in, or null when no program
+// covers today. When programs overlap, the most recently started one wins.
 export function currentBlockRange(
-  program: Pick<Program, "startDate" | "weeks" | "blocks"> | null | undefined,
+  programs: ProgramSummaryResponse[] | undefined,
   now = new Date()
 ): HistoryRange | null {
-  if (!program?.startDate) return null
-  const pos = computeTodayPosition(program.startDate, program.weeks.length, now)
-  const block = pos && blockForWeek(program.blocks, pos.week)
-  if (!block) return null
+  let current: { startDate: string; from: Date; to: Date } | null = null
 
-  const start = new Date(program.startDate + "T00:00:00")
-  const day = (offset: number) =>
-    new Date(start.getFullYear(), start.getMonth(), start.getDate() + offset)
-  return {
-    preset: "block",
-    from: day((block.weekStart - 1) * 7),
-    to: endOfDay(day(block.weekEnd * 7 - 1)),
+  for (const { startDate, blocks } of programs ?? []) {
+    if (!startDate || (current && startDate < current.startDate)) continue
+    const start = new Date(startDate + "T00:00:00")
+    const day = (offset: number) =>
+      new Date(start.getFullYear(), start.getMonth(), start.getDate() + offset)
+
+    for (const { weekStart, weekEnd } of blocks ?? []) {
+      if (weekStart == null || weekEnd == null) continue
+      const from = day((weekStart - 1) * 7)
+      const to = endOfDay(day(weekEnd * 7 - 1))
+      if (from <= now && now <= to) current = { startDate, from, to }
+    }
   }
+
+  return current && { preset: "block", from: current.from, to: current.to }
 }
 
 const PRESET_LABELS: Record<Exclude<HistoryRangePreset, "custom">, string> = {
