@@ -2,6 +2,7 @@ package programs
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -210,6 +211,22 @@ func TestMapProgramSummaries(t *testing.T) {
 		}
 		if !out[0].CreatedAt.Equal(builtAt) {
 			t.Errorf("CreatedAt not preserved: %v", out[0].CreatedAt)
+		}
+	})
+
+	t.Run("gives each block its week range and drops empty blocks", func(t *testing.T) {
+		a, empty, b := fixedID("block:a"), fixedID("block:empty"), fixedID("block:b")
+		out := mapProgramSummaries([]generated.Program{{
+			Blocks: []generated.ProgramBlock{{ID: a, Sequence: 1}, {ID: empty, Sequence: 2}, {ID: b, Sequence: 3}},
+			Weeks: []generated.ProgramWeek{
+				{ProgramBlockID: a, Sequence: 1},
+				{ProgramBlockID: a, Sequence: 2},
+				{ProgramBlockID: b, Sequence: 3},
+			},
+		}})
+		want := []ProgramBlockRangeResponse{{WeekStart: 1, WeekEnd: 2}, {WeekStart: 3, WeekEnd: 3}}
+		if !slices.Equal(out[0].Blocks, want) {
+			t.Errorf("want %+v, got %+v", want, out[0].Blocks)
 		}
 	})
 }

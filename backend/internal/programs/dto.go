@@ -13,7 +13,16 @@ type ProgramSummaryResponse struct {
 	StartDate   *string   `json:"start_date,omitempty" example:"2026-05-04"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// Blocks that have weeks, in order.
+	Blocks []ProgramBlockRangeResponse `json:"blocks"`
 } // @name ProgramSummaryResponse
+
+// ProgramBlockRangeResponse places a block on the program's calendar. Weeks are
+// program-wide sequences, both ends inclusive.
+type ProgramBlockRangeResponse struct {
+	WeekStart int32 `json:"week_start" example:"1"`
+	WeekEnd   int32 `json:"week_end" example:"4"`
+} // @name ProgramBlockRangeResponse
 
 type ProgramResponse struct {
 	ID          uuid.UUID              `json:"id" example:"8d645f69-e0a2-4b07-a30b-0a20634e2abb"`

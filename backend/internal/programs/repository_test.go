@@ -106,7 +106,7 @@ func TestRepositoryGetProgramsByUserId_FiltersByOwnerAndOrders(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	ownerID := uuid.New()
-	p1, p2 := uuid.New(), uuid.New()
+	p1, p2, b1 := uuid.New(), uuid.New(), uuid.New()
 	now := time.Now()
 
 	mock.ExpectQuery(`SELECT \* FROM "programs" WHERE "programs"\."owner_user_id" = \$1 AND "programs"\."deleted_at" IS NULL ORDER BY "programs"\."created_at"`).
@@ -116,6 +116,12 @@ func TestRepositoryGetProgramsByUserId_FiltersByOwnerAndOrders(t *testing.T) {
 		}).
 			AddRow(p1, ownerID, "Alpha", nil, now, now, nil).
 			AddRow(p2, ownerID, "Beta", nil, now, now, nil))
+	mock.ExpectQuery(`SELECT \* FROM "program_blocks" WHERE "program_blocks"\."program_id" IN \(\$1,\$2\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "program_id", "sequence"}).AddRow(b1, p1, 1))
+	mock.ExpectQuery(`SELECT \* FROM "program_weeks" WHERE "program_weeks"\."program_id" IN \(\$1,\$2\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "program_id", "program_block_id", "sequence"}).
+			AddRow(uuid.New(), p1, b1, 2).
+			AddRow(uuid.New(), p1, b1, 1))
 
 	got, err := NewRepository(db).GetProgramsByUserId(context.Background(), ownerID)
 	if err != nil {
@@ -123,6 +129,9 @@ func TestRepositoryGetProgramsByUserId_FiltersByOwnerAndOrders(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Name != "Alpha" || got[1].Name != "Beta" {
 		t.Errorf("unexpected rows: %+v", got)
+	}
+	if w := got[0].Weeks; len(got[0].Blocks) != 1 || len(w) != 2 || w[0].Sequence != 1 {
+		t.Errorf("want 1 block and 2 weeks in order, got %+v", got[0])
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)

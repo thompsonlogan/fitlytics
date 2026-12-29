@@ -57,6 +57,8 @@ func (r *repository) GetProgramsByUserId(ctx context.Context, ownerUserID uuid.U
 	p := r.q.Program
 
 	rows, err := p.WithContext(ctx).
+		Preload(p.Blocks).
+		Preload(p.Weeks).
 		Where(p.OwnerUserID.Eq(ownerUserID)).
 		Order(p.CreatedAt).
 		Find()
@@ -66,6 +68,7 @@ func (r *repository) GetProgramsByUserId(ctx context.Context, ownerUserID uuid.U
 
 	out := make([]generated.Program, len(rows))
 	for i, row := range rows {
+		sortProgramTree(row)
 		out[i] = *row
 	}
 	return out, nil

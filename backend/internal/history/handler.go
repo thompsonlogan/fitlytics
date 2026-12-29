@@ -27,12 +27,12 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 // List returns the caller's training log.
 //
 // @Summary      List the athlete's training history
-// @Description  One entry per exercise the caller performed in a session, warm-ups excluded, with its top set. Newest first by default. Loads are in kg.
+// @Description  One entry per exercise the caller performed in a session, with its top set. Warm-ups and skipped sets don't count. Newest first by default. Loads are in kg.
 // @Tags         History
 // @Produce      json
 // @Param        q        query     string  false  "Case-insensitive search on the exercise name"
 // @Param        muscle   query     string  false  "Primary muscle (a value from /api/reference/muscles)"
-// @Param        filmed   query     bool    false  "Only entries with a ready set video"
+// @Param        filmed   query     bool    false  "Only entries with a ready video of a performed set"
 // @Param        from     query     string  false  "Earliest session start, inclusive (RFC 3339)"  Format(date-time)
 // @Param        to       query     string  false  "Latest session start, inclusive (RFC 3339)"    Format(date-time)
 // @Param        orderBy  query     string  false  "Field to sort by"  Enums(date, weight, exercise)  default(date)

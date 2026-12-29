@@ -19,8 +19,6 @@ import (
 	"github.com/thompsonlogan/fitlytics/backend/internal/query"
 )
 
-const setTypeWarmup = "warmup"
-
 var ErrInvalidMuscle = errors.New("invalid muscle filter")
 
 // likeEscaper makes a search term match literally inside a LIKE pattern.
@@ -37,7 +35,7 @@ type HistoryRow struct {
 	StartedAt            time.Time
 	DayNameSnapshot      *string
 	ExerciseNameSnapshot string
-	Sets                 []LoggedSet `gorm:"-"`
+	Sets                 []LoggedSet `gorm:"-"` // performed sets only
 }
 
 type Repository interface {
@@ -52,6 +50,23 @@ func NewRepository(db *gorm.DB) Repository {
 	return &repository{q: query.Use(db)}
 }
 
+// performedSet is the one definition of a set that counts as training: not a
+// warm-up, not skipped, and either completed or logged with an actual value.
+// Filtering, sorting, aggregation and videos all go through it.
+func (r *repository) performedSet() field.Expr {
+	sl := r.q.SetLog
+	return field.And(
+		sl.SetType.Neq("warmup"),
+		sl.State.Neq("skipped"),
+		field.Or(
+			sl.State.Eq("completed"),
+			sl.RepsActual.IsNotNull(),
+			sl.ActualLoadKg.IsNotNull(),
+			sl.ActualRpe.IsNotNull(),
+		),
+	)
+}
+
 func (r *repository) conditions(ctx context.Context, ownerUserID uuid.UUID, p ListParams) []gen.Condition {
 	se := r.q.SessionExercise
 	ss := r.q.Session
@@ -60,7 +75,7 @@ func (r *repository) conditions(ctx context.Context, ownerUserID uuid.UUID, p Li
 	sv := r.q.SetVideo
 
 	performed := sl.WithContext(ctx).
-		Where(sl.SetType.Neq(setTypeWarmup), field.Or(sl.RepsActual.IsNotNull(), sl.ActualLoadKg.IsNotNull())).
+		Where(r.performedSet()).
 		Select(sl.SessionExerciseID)
 
 	conds := []gen.Condition{
@@ -84,7 +99,7 @@ func (r *repository) conditions(ctx context.Context, ownerUserID uuid.UUID, p Li
 	if p.Filmed {
 		filmed := sl.WithContext(ctx).
 			Join(&generated.SetVideo{}, sv.SetLogID.EqCol(sl.ID)).
-			Where(sv.Status.Eq("ready"), sv.DeletedAt.IsNull()).
+			Where(r.performedSet(), sv.Status.Eq("ready"), sv.DeletedAt.IsNull()).
 			Select(sl.SessionExerciseID)
 		conds = append(conds, se.Columns(se.ID).In(filmed))
 	}
@@ -141,7 +156,7 @@ func (r *repository) List(ctx context.Context, ownerUserID uuid.UUID, p ListPara
 	page := matching.Select(columns...)
 	if p.OrderBy == "weight" {
 		page = page.
-			LeftJoin(&generated.SetLog{}, sl.SessionExerciseID.EqCol(se.ID), sl.DeletedAt.IsNull(), sl.SetType.Neq(setTypeWarmup)).
+			LeftJoin(&generated.SetLog{}, sl.SessionExerciseID.EqCol(se.ID), sl.DeletedAt.IsNull(), r.performedSet()).
 			Group(columns...)
 	}
 
@@ -176,7 +191,7 @@ func (r *repository) attachSets(ctx context.Context, rows []HistoryRow) error {
 	}
 
 	logs, err := sl.WithContext(ctx).
-		Where(sl.SessionExerciseID.In(rowIDs...)).
+		Where(sl.SessionExerciseID.In(rowIDs...), r.performedSet()).
 		Order(sl.Sequence).
 		Find()
 	if err != nil {

@@ -9,6 +9,7 @@ func mapHistoryRow(row HistoryRow) HistoryEntry {
 		Date:        row.StartedAt,
 		SessionName: row.DayNameSnapshot,
 		Exercise:    row.ExerciseNameSnapshot,
+		Sets:        int32(len(row.Sets)),
 		Videos:      []HistoryVideo{},
 	}
 
@@ -18,17 +19,13 @@ func mapHistoryRow(row HistoryRow) HistoryEntry {
 		if s.Video != nil {
 			entry.Videos = append(entry.Videos, HistoryVideo{
 				ID:       s.Video.ID,
-				SetIndex: int32(i),
+				SetIndex: s.Sequence - 1,
 				Reps:     s.RepsActual,
 				LoadKg:   s.ActualLoadKg,
 				Rpe:      s.ActualRpe,
 				Note:     s.Video.Note,
 			})
 		}
-		if s.SetType == setTypeWarmup || (s.RepsActual == nil && s.ActualLoadKg == nil) {
-			continue
-		}
-		entry.Sets++
 		if top == nil || heavier(s, top) {
 			top = s
 		}
@@ -41,11 +38,13 @@ func mapHistoryRow(row HistoryRow) HistoryEntry {
 	return entry
 }
 
-// heavier compares by load, then reps; a missing value ranks lowest.
+// heavier compares by load, then reps, then RPE; a missing value ranks lowest.
+// RPE matters because Today records it on only the last set of a block.
 func heavier(a, b *LoggedSet) bool {
 	return cmp.Or(
 		compareOptional(a.ActualLoadKg, b.ActualLoadKg),
 		compareOptional(a.RepsActual, b.RepsActual),
+		compareOptional(a.ActualRpe, b.ActualRpe),
 	) > 0
 }
 

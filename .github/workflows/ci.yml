@@ -18,6 +18,20 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fitlytics
+          POSTGRES_PASSWORD: fitlytics
+          POSTGRES_DB: fitlytics
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fitlytics -d fitlytics"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -38,6 +52,8 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: Test
+        env:
+          TEST_DATABASE_URL: postgres://fitlytics:fitlytics@localhost:5432/fitlytics?sslmode=disable
         run: make test
       - name: Build
         run: make build

@@ -83,6 +83,12 @@ make test-cover    # with coverage report
 
 Backend tests use Go stdlib testing + hand-written fakes (no mock libraries). Test files live alongside the code they test.
 
+Integration tests (`internal/testdb`) need a real Postgres and are skipped unless `TEST_DATABASE_URL` is set. Each one migrates its own throwaway database on that server, so pointing it at the dev container is safe:
+
+```bash
+TEST_DATABASE_URL="postgres://fitlytics:fitlytics@localhost:5432/fitlytics?sslmode=disable" make test
+```
+
 ### Makefile targets
 
 | Target | Description |
