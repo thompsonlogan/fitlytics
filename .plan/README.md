@@ -11,106 +11,51 @@ Execute in the order below unless dependencies say otherwise. Each executor:
 read the plan fully before starting, honor its STOP conditions, and update
 your row when done.
 
-Note: plan 011 was amended after the round-4 review to also cover the dead
-"Start session" buttons found in both sub-bars (9 dead buttons total, was 7).
+Finished plans are deleted; git history has them. Done: 001–013, 017, 019,
+021–023, 025, 029, 030. Plans that depend on one of those can treat it as met.
 
-Note: plan 006 shipped the nginx rate limiting only. The Go 1 MiB API body
-cap was dropped by operator decision — nginx's existing `client_max_body_size
-20m` remains the body-size guard, and a tighter global cap risked biting a
-future large-body endpoint (e.g. a program-import flow). Video uploads already
-bypass the API (browser→R2 presigned PUT).
+Rejected, so don't re-plan them:
+
+- **015** (harden video-limit env parsing): operator prefers env-controlled
+  video limits.
+- **016** (bind the dev Postgres to localhost only): operator skipped it.
+- **006, in part**: only the nginx rate limiting shipped. The Go 1 MiB API body
+  cap was dropped; nginx's `client_max_body_size 20m` remains the guard, since
+  a tighter global cap risked biting a future large-body endpoint. Video
+  uploads already bypass the API (browser→R2 presigned PUT).
 
 ## Execution order & status
 
-| Plan                                              | Title                                                                     | Priority | Effort | Depends on         | Status                                                    |
-| ------------------------------------------------- | ------------------------------------------------------------------------- | -------- | ------ | ------------------ | --------------------------------------------------------- |
-| [001](001-cell-logging-characterization-tests.md) | Characterization tests for the workout cell-logging hook                  | P1       | M      | —                  | DONE                                                      |
-| [002](002-session-refresh-middleware.md)          | Auto-refresh expired sessions on any API call (fix mid-workout 401s)      | P1       | M      | 001                | DONE                                                      |
-| [003](003-new-user-empty-state.md)                | Empty state for users with no programs                                    | P1       | S      | —                  | DONE                                                      |
-| [010](010-dst-today-position.md)                  | Fix the DST off-by-one in Today-page date resolution                      | P1       | S      | —                  | DONE                                                      |
-| [011](011-remove-dead-buttons.md)                 | Remove non-functional buttons from the workout views                      | P1       | S      | —                  | DONE                                                      |
-| [004](004-prune-prod-dependencies.md)             | Move build-time packages out of prod dependencies                         | P2       | S      | —                  | DONE                                                      |
-| [005](005-nginx-security-headers.md)              | Security headers in the production nginx config                           | P2       | S      | —                  | DONE                                                      |
-| [006](006-rate-limit-and-body-cap.md)             | Rate-limit auth endpoints + cap API request bodies                        | P2       | M      | 005                | DONE                                                      |
-| [007](007-request-id-correlation.md)              | Correlate logs with a per-request ID                                      | P2       | M      | 006                | DONE                                                      |
-| [012](012-makefile-swagger-deps.md)               | Makefile: swagger docs depend on all annotated packages                   | P2       | S      | —                  | DONE                                                      |
-| [013](013-consolidate-unit-conversion.md)         | Consolidate kg↔lb conversion into one units module                        | P2       | S      | 001\*              | DONE                                                      |
-| [014](014-auth-handler-tests.md)                  | Fakeable WorkOS seam + OAuth handler tests                                | P2       | M      | —                  | TODO                                                      |
-| [015](015-video-limits-env-hardening.md)          | Harden video-limit env parsing (no module-load crash)                     | P2       | S      | —                  | REJECTED (operator prefers env-controlled video limits)   |
-| [019](019-numeric-reps-view-model.md)             | Numeric reps in the program view model; format at render                  | P2       | S      | 013                | DONE                                                      |
-| [021](021-responsive-design-doctrine.md)          | Responsive design doctrine (CLAUDE.md) + breakpoint module                | P2       | S      | —                  | DONE                                                      |
-| [022](022-shared-cell-editors.md)                 | Shared load/RPE cell editors (table + mobile card)                        | P2       | S      | 011, 019, 021      | DONE                                                      |
-| [023](023-merge-sub-bars.md)                      | Merge SubBar + MobileSubBar into one responsive component                 | P2       | M      | 011, 021           | DONE                                                      |
-| [024](024-unfork-today-page.md)                   | Un-fork the Today page (AppChrome + adaptive DayBoard)                    | P2       | M      | 003, 011, 023      | SKIPPED                                                   |
-| [018](018-required-fields-in-api-contract.md)     | Declare required fields in the API contract; regenerate client            | P2       | M      | 001, 002, 013, 019 | TODO                                                      |
-| [025](025-migration-ci-checks.md)                 | CI migration checks (upgrade path, immutability, guards, model drift)     | P2       | M      | —                  | DONE                                                      |
-| [028](028-postgres-backup-verification.md)        | Postgres backup runbook + verified restore (operator finishes in Coolify) | P1       | S      | —                  | BLOCKED (operator checklist pending)                      |
-| [026](026-posthog-product-analytics.md)           | PostHog Cloud analytics behind an /ingest nginx proxy                     | P2       | M      | 005, 006, 007      | TODO                                                      |
-| [027](027-error-tracking.md)                      | Sentry error tracking, backend + frontend, request-id correlated          | P2       | M      | 005, 007, 009      | SKIPPED                                                   |
-| [029](029-upgrade-go-toolchain.md)                | Upgrade the Go toolchain to 1.26.x                                        | P2       | S      | —                  | DONE                                                      |
-| [030](030-adopt-typescript-native-compiler.md)    | Adopt the TypeScript 7.0 native (Go) compiler for the frontend            | P2       | L      | 018\*              | DONE                                                      |
-| [008](008-pgconn-unique-violation.md)             | Detect unique violations via pgconn error codes                           | P3       | S      | —                  | DONE                                                      |
-| [009](009-configurable-db-pool.md)                | Configurable DB connection pool                                           | P3       | S      | —                  | DONE                                                      |
-| [016](016-dev-db-bind-localhost.md)               | Bind the dev Postgres to localhost only                                   | P3       | S      | —                  | REJECTED (operator skipped localhost-only dev DB binding) |
-| [017](017-playback-url-refresh.md)                | Refresh expired playback URLs before the codec warning                    | P3       | S      | —                  | DONE                                                      |
-| [020](020-one-hook-per-api.md)                    | One hook module per backend API (merge day-completions into use-session)  | P3       | S      | —                  | TODO                                                      |
-| [031](031-tanstack-query-config.md)               | Rationalize the TanStack Query config (caching, refetch, retry, keys)     | P3       | M      | —                  | TODO                                                      |
-| [032](032-history-view.md)                        | History view (athlete training log) — full-stack, from Claude Design      | P2       | L      | —                  | DONE                                                      |
+| Plan                                          | Title                                                                     | Priority | Effort | Depends on | Status                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------- | -------- | ------ | ---------- | ------------------------------------------------------------- |
+| [014](014-auth-handler-tests.md)              | Fakeable WorkOS seam + OAuth handler tests                                | P2       | M      | —          | TODO                                                          |
+| [024](024-unfork-today-page.md)               | Un-fork the Today page (AppChrome + adaptive DayBoard)                    | P2       | M      | —          | SKIPPED                                                       |
+| [018](018-required-fields-in-api-contract.md) | Declare required fields in the API contract; regenerate client            | P2       | M      | —          | TODO                                                          |
+| [028](028-postgres-backup-verification.md)    | Postgres backup runbook + verified restore (operator finishes in Coolify) | P1       | S      | —          | BLOCKED (operator checklist pending)                          |
+| [026](026-posthog-product-analytics.md)       | PostHog Cloud analytics behind an /ingest nginx proxy                     | P2       | M      | —          | TODO                                                          |
+| [027](027-error-tracking.md)                  | Sentry error tracking, backend + frontend, request-id correlated          | P2       | M      | —          | SKIPPED                                                       |
+| [020](020-one-hook-per-api.md)                | One hook module per backend API (merge day-completions into use-session)  | P3       | S      | —          | TODO                                                          |
+| [031](031-tanstack-query-config.md)           | Rationalize the TanStack Query config (caching, refetch, retry, keys)     | P3       | M      | —          | TODO (default `staleTime` already done with the History view) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).
 
 ## Dependency notes
 
-- **002 requires 001**: plan 002 changes how 401s surface through
-  `use-cell-logging.ts`; plan 001 pins the hook's current behavior first
-  (including a 401 characterization test that 002 explicitly updates).
-- **005 → 006 → 007 ordering is about merge conflicts, not logic**: all three
-  touch `frontend/nginx.conf`. Their Go/frontend portions are independent;
-  if executed out of order, resolve the nginx hunks carefully.
-- **013 (\*soft dependency on 001)**: the units consolidation touches
-  `use-cell-logging.ts`. It can run before 001, but if 001's test file
-  exists it is an extra regression net — prefer 001 → 013, and never run
-  001/002/013 concurrently (same file).
-- **019 requires 013** (same file: `program-mapper.ts`).
-- **018 runs LAST among the frontend plans**: it regenerates the entire typed
-  client and cleans up `program-mapper.ts` / `use-cell-logging.ts` /
-  `use-session.ts` / `use-day-board.ts` / `use-video-upload.ts` — so it
-  requires 001, 002, 013, 019 to be DONE, and prefers 015, 017, 020 done too
-  (they touch overlapping files).
-- **020** must not run concurrently with 001/002 (`use-session.ts` churn
-  should serialize); otherwise independent.
-- **031 (data-layer config)** edits the same five hook files as 018 and 020
-  (query _options_ only, not fetch logic). It is small and mechanical —
-  prefer to land it **before** 018/020 so they rebase onto the consolidated
-  config; if 018/020 land first, 031's scope must be re-derived against the
-  renamed/merged hooks. Independent of everything else.
-- **Responsive chain (round 4): 021 → {022, 023} → 024.** 021 writes the
-  doctrine the others cite. 022 needs 011 + 019 (same files:
-  `workout-table.tsx`, `mobile-exercise-card.tsx`). 023 needs 011 (same
-  sub-bar files). 024 needs 003 + 011 + 023 and should run after 022;
-  serialize 024 with 018 (both sweep workout hook/component files).
-- **023 and 024 require a runnable `/today`** (dev backend or
-  `AUTH_BYPASS_USER_ID`) for their mandatory visual gates — schedule them
-  on an environment that has one.
-- **025** is fully independent (only adds `.github/workflows/migrations.yml`)
-  but requires local Docker for its mandatory dry-run.
-- **Observability pair (round 5): 026 and 027 both run after the nginx
-  chain (005 → 006 → 007)** — 026 adds `/ingest` proxy locations, 027 edits
-  the CSP snippet and builds on 007's request-id + logger seam (and touches
-  `config.go`, so serialize with 009). 026 and 027 both add calls at the
-  same `fetchMe` points in `use-auth.ts` — run them in either order but not
+- **031 before 018 and 020**: all three edit the same query hooks. 031 is small
+  and mechanical, so land it first; otherwise re-derive its scope against the
+  renamed/merged hooks.
+- **018 runs last among the frontend plans**: it regenerates the typed client
+  and touches `program-mapper.ts`, `use-cell-logging.ts`, `use-session.ts`,
+  `use-day-board.ts` and `use-video-upload.ts`.
+- **018 and 024** both sweep workout hook/component files; don't run them
   concurrently.
-- **028** is independent and executor-completable only up to the runbook +
-  local restore rehearsal; it parks as BLOCKED until the operator finishes
-  the Coolify checklist (by design — see the plan's done criteria).
-- **Toolchain currency (round 6): 029 and 030 are independent of each other**
-  (backend Go vs frontend TypeScript) and can land in either order. **030
-  (\*soft dependency on 018)**: it swaps the frontend compiler and must triage
-  any new TypeScript 7.0 type errors — running it after 018's client
-  regeneration avoids re-triaging the same code twice. 030 also opens with a
-  mandatory `typescript-eslint` compatibility spike and may park as BLOCKED if
-  the ecosystem isn't ready (7.0 has no stable programmatic API until 7.1).
+- **024 requires a runnable `/today`** (dev backend or `AUTH_BYPASS_USER_ID`)
+  for its mandatory visual gate.
+- **026 and 027** both add calls at the same `fetchMe` points in `use-auth.ts`;
+  either order, not concurrently.
+- **028** stays BLOCKED until the operator finishes the Coolify checklist (by
+  design — see the plan's done criteria).
 
 ## Deferred (discussed, deliberately not planned)
 
@@ -119,8 +64,6 @@ REJECTED (with one-line rationale).
 - **App/server metrics** (Prometheus `/metrics` + Grafana Cloud free) —
   deferred until traffic justifies it; the natural seam is a Gin middleware
   next to `RequestLogger` and plan 007's request-id middleware.
-- 003, 004, 008–012, 014–017 are otherwise independent and can run in any
-  order or in parallel worktrees (watch the shared-file pairs above).
 
 ## Verification commands (repo-wide)
 

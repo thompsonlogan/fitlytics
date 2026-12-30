@@ -31,3 +31,4 @@ skills-lock.json
 
 # Local planning docs — kept locally, not in source control
 database/IMPROVEMENT_PLAN.md
+.plan/032-history-view.md
