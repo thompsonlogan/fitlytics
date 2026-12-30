@@ -44,9 +44,6 @@ export function useCurrentSession(programId: string | undefined, programDayId: s
         throw err
       }
     },
-    // Session shape is mostly stable for the lifetime of a workout — match the
-    // 5-minute stale window of useWorkoutProgram so the two don't fight.
-    staleTime: 5 * 60 * 1000,
   })
 }
 

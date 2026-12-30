@@ -15,6 +15,7 @@ import (
 	"gorm.io/gen/field"
 	"gorm.io/gorm"
 
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 	"github.com/thompsonlogan/fitlytics/backend/internal/query"
 )
@@ -56,10 +57,10 @@ func NewRepository(db *gorm.DB) Repository {
 func (r *repository) performedSet() field.Expr {
 	sl := r.q.SetLog
 	return field.And(
-		sl.SetType.Neq("warmup"),
-		sl.State.Neq("skipped"),
+		sl.SetType.Neq(models.SetTypeWarmup),
+		sl.State.Neq(models.SetLogSkipped),
 		field.Or(
-			sl.State.Eq("completed"),
+			sl.State.Eq(models.SetLogCompleted),
 			sl.RepsActual.IsNotNull(),
 			sl.ActualLoadKg.IsNotNull(),
 			sl.ActualRpe.IsNotNull(),
@@ -81,12 +82,12 @@ func (r *repository) conditions(ctx context.Context, ownerUserID uuid.UUID, p Li
 	conds := []gen.Condition{
 		ss.UserID.Eq(ownerUserID),
 		ss.DeletedAt.IsNull(),
-		ss.State.Neq("planned"),
+		ss.State.Neq(models.SessionPlanned),
 		se.Columns(se.ID).In(performed),
 	}
 
-	if p.Query != "" {
-		conds = append(conds, se.ExerciseNameSnapshot.Lower().Like("%"+likeEscaper.Replace(strings.ToLower(p.Query))+"%"))
+	if p.Search != "" {
+		conds = append(conds, se.ExerciseNameSnapshot.Lower().Like("%"+likeEscaper.Replace(strings.ToLower(p.Search))+"%"))
 	}
 	if p.Muscle != "" {
 		// gen has no array operators. Unscoped: deleting an exercise must not
@@ -99,7 +100,7 @@ func (r *repository) conditions(ctx context.Context, ownerUserID uuid.UUID, p Li
 	if p.Filmed {
 		filmed := sl.WithContext(ctx).
 			Join(&generated.SetVideo{}, sv.SetLogID.EqCol(sl.ID)).
-			Where(r.performedSet(), sv.Status.Eq("ready"), sv.DeletedAt.IsNull()).
+			Where(r.performedSet(), sv.Status.Eq(models.VideoReady), sv.DeletedAt.IsNull()).
 			Select(sl.SessionExerciseID)
 		conds = append(conds, se.Columns(se.ID).In(filmed))
 	}
@@ -116,16 +117,16 @@ func (r *repository) orderExprs(p ListParams) []field.Expr {
 	se := r.q.SessionExercise
 
 	dir := field.OrderExpr.Desc
-	if p.Order == "asc" {
+	if p.Order == OrderAsc {
 		dir = field.OrderExpr.Asc
 	}
 
 	switch p.OrderBy {
-	case "weight":
+	case OrderByWeight:
 		load := r.q.SetLog.ActualLoadKg.Max()
 		// IS NULL first, so entries with no load come last in both directions.
 		return []field.Expr{load.IsNull(), dir(load), dir(se.ID)}
-	case "exercise":
+	case OrderByExercise:
 		return []field.Expr{dir(se.ExerciseNameSnapshot), dir(se.ID)}
 	default:
 		return []field.Expr{dir(r.q.Session.StartedAt), dir(se.ID)}
@@ -154,7 +155,7 @@ func (r *repository) List(ctx context.Context, ownerUserID uuid.UUID, p ListPara
 
 	columns := []field.Expr{se.ID, se.SessionID, ss.StartedAt, ss.DayNameSnapshot, se.ExerciseNameSnapshot}
 	page := matching.Select(columns...)
-	if p.OrderBy == "weight" {
+	if p.OrderBy == OrderByWeight {
 		page = page.
 			LeftJoin(&generated.SetLog{}, sl.SessionExerciseID.EqCol(se.ID), sl.DeletedAt.IsNull(), r.performedSet()).
 			Group(columns...)
@@ -203,7 +204,7 @@ func (r *repository) attachSets(ctx context.Context, rows []HistoryRow) error {
 		logIDs[i] = l.ID
 	}
 	videos, err := sv.WithContext(ctx).
-		Where(sv.SetLogID.In(logIDs...), sv.Status.Eq("ready")).
+		Where(sv.SetLogID.In(logIDs...), sv.Status.Eq(models.VideoReady)).
 		Find()
 	if err != nil {
 		return fmt.Errorf("list history videos: %w", err)

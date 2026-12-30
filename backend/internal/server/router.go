@@ -16,6 +16,7 @@ import (
 	"github.com/thompsonlogan/fitlytics/backend/internal/handlers"
 	"github.com/thompsonlogan/fitlytics/backend/internal/history"
 	"github.com/thompsonlogan/fitlytics/backend/internal/middleware"
+	"github.com/thompsonlogan/fitlytics/backend/internal/muscles"
 	"github.com/thompsonlogan/fitlytics/backend/internal/programs"
 	"github.com/thompsonlogan/fitlytics/backend/internal/sessions"
 	"github.com/thompsonlogan/fitlytics/backend/internal/storage"
@@ -84,6 +85,8 @@ func NewRouter(deps Dependencies, isProduction bool) *gin.Engine {
 	historyService := history.NewService(historyRepo)
 	historyHandler := history.NewHandler(historyService, deps.Log)
 
+	musclesHandler := muscles.NewHandler(muscles.NewService(muscles.NewRepository(deps.DB)), deps.Log)
+
 	videosRepo := videos.NewRepository(deps.DB)
 	videosService := videos.NewService(videosRepo, deps.VideoStore, deps.VideoLimits, deps.Log)
 
@@ -106,10 +109,10 @@ func NewRouter(deps Dependencies, isProduction bool) *gin.Engine {
 	}
 	{
 		api.GET("/me", handlers.Me())
-		api.GET("/reference/muscles", handlers.Muscles(deps.DB, deps.Log))
 		programsHandler.Register(api)
 		sessionsHandler.Register(api)
 		historyHandler.Register(api)
+		musclesHandler.Register(api)
 		videosHandler.Register(api)
 		coachingHandler.RegisterShared(api)
 	}

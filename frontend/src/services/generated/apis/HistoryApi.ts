@@ -26,7 +26,7 @@ import {
 } from '../models/index';
 
 export interface ApiHistoryGetRequest {
-    q?: string;
+    search?: string;
     muscle?: string;
     filmed?: boolean;
     from?: Date;
@@ -49,8 +49,8 @@ export class HistoryApi extends runtime.BaseAPI {
     async apiHistoryGetRaw(requestParameters: ApiHistoryGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<HistoryPage>> {
         const queryParameters: any = {};
 
-        if (requestParameters['q'] != null) {
-            queryParameters['q'] = requestParameters['q'];
+        if (requestParameters['search'] != null) {
+            queryParameters['search'] = requestParameters['search'];
         }
 
         if (requestParameters['muscle'] != null) {

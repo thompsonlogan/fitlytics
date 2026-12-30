@@ -14,7 +14,12 @@ import { MOBILE_MAX_WIDTH } from "@/lib/breakpoints"
 import { ServiceContext } from "@/services/context"
 import type { ServiceApis } from "@/services/data"
 import { setViewportWidth } from "@/test/mocks/match-media-mock"
-import type { ApiHistoryGetRequest, HistoryEntry, HistoryPage as Page } from "@/services/generated"
+import type {
+  ApiHistoryGetRequest,
+  HistoryEntry,
+  HistoryPage as Page,
+  ProgramSummaryResponse,
+} from "@/services/generated"
 
 const ENTRY: HistoryEntry = {
   id: "e1",
@@ -28,7 +33,13 @@ const ENTRY: HistoryEntry = {
   videos: [],
 }
 
-function setup(page: Partial<Page> = {}) {
+const daysFromToday = (days: number) => {
+  const now = new Date()
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days)
+}
+const endOf = (day: Date) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999)
+
+function setup(page: Partial<Page> = {}, programs: ProgramSummaryResponse[] = []) {
   const get = vi.fn(async (req: ApiHistoryGetRequest, _init?: RequestInit): Promise<Page> => ({
     entries: [ENTRY],
     total: 40,
@@ -39,7 +50,7 @@ function setup(page: Partial<Page> = {}) {
   const apis = {
     historyApi: { apiHistoryGet: get },
     referenceApi: { apiReferenceMusclesGet: vi.fn(async () => ({ muscles: ["front_delts"] })) },
-    programsApi: { apiProgramsGet: vi.fn(async () => []) },
+    programsApi: { apiProgramsGet: vi.fn(async () => programs) },
   } as unknown as ServiceApis
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -164,17 +175,41 @@ describe("HistoryPage", () => {
     const { get, lastRequest, user } = setup()
     await screen.findByText("Comp Squat")
     await user.type(screen.getByLabelText("Search exercises"), "squat ")
-    await waitFor(() => expect(lastRequest().q).toBe("squat"))
+    await waitFor(() => expect(lastRequest().search).toBe("squat"))
     expect(get).toHaveBeenCalledTimes(2)
   })
 
-  it("applies a date preset", async () => {
+  it("filters by whole days, for a preset or a picked day", async () => {
     const { lastRequest, user } = setup()
     await user.click(await screen.findByRole("button", { name: "Date range: All time" }))
     expect(screen.queryByRole("button", { name: "This block" })).not.toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "Last 30 days" }))
-    await waitFor(() => expect(lastRequest().from).toBeInstanceOf(Date))
-    expect(lastRequest().to).toBeInstanceOf(Date)
+    await waitFor(() =>
+      expect(lastRequest()).toMatchObject({ from: daysFromToday(-29), to: endOf(daysFromToday(0)) })
+    )
+
+    await user.click(screen.getByRole("button", { name: "Date range: Last 30 days" }))
+    await user.click(await screen.findByRole("button", { name: /^Today/ }))
+    await user.click(await screen.findByRole("button", { name: /^Today/ }))
+    await waitFor(() =>
+      expect(lastRequest()).toMatchObject({ from: daysFromToday(0), to: endOf(daysFromToday(0)) })
+    )
+  })
+
+  it("offers the current block of the most recently started program", async () => {
+    const program = (startsIn: number): ProgramSummaryResponse => ({
+      startDate: daysFromToday(startsIn).toLocaleDateString("en-CA"),
+      blocks: [
+        { weekStart: 1, weekEnd: 2 },
+        { weekStart: 3, weekEnd: 4 },
+      ],
+    })
+    const { lastRequest, user } = setup({}, [program(-20), program(-15), program(-27), program(1)])
+    await user.click(await screen.findByRole("button", { name: "Date range: All time" }))
+    await user.click(await screen.findByRole("button", { name: "This block" }))
+    await waitFor(() =>
+      expect(lastRequest()).toMatchObject({ from: daysFromToday(-1), to: endOf(daysFromToday(12)) })
+    )
   })
 
   it("separates an empty log from filters that match nothing", async () => {

@@ -28,7 +28,7 @@ import {
  */
 export interface ProgramSummaryResponse {
     /**
-     * Blocks that have weeks, in order.
+     * 
      * @type {Array<ProgramBlockRangeResponse>}
      * @memberof ProgramSummaryResponse
      */

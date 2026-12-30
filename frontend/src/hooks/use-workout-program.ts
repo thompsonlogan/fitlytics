@@ -24,6 +24,5 @@ export function useWorkoutProgram() {
   return useQuery({
     queryKey: PROGRAM_QUERY_KEY,
     queryFn: () => fetchActiveProgram(programsApi),
-    staleTime: 5 * 60 * 1000,
   })
 }

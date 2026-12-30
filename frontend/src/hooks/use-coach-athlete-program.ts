@@ -27,7 +27,6 @@ export function useCoachAthleteProgram(athleteId: string): CoachAthleteProgram {
     enabled: !!programId,
     queryFn: async (): Promise<Program> =>
       mapProgram(await programsApi.apiProgramsIdGet({ id: programId! })),
-    staleTime: 5 * 60 * 1000,
   })
 
   return {

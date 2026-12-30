@@ -1,7 +1,5 @@
 package history
 
-import "cmp"
-
 func mapHistoryRow(row HistoryRow) HistoryEntry {
 	entry := HistoryEntry{
 		ID:          row.ID,
@@ -26,7 +24,8 @@ func mapHistoryRow(row HistoryRow) HistoryEntry {
 				Note:     s.Video.Note,
 			})
 		}
-		if top == nil || heavier(s, top) {
+		// >= so the last of equal sets wins: Today records RPE only on that one.
+		if top == nil || load(s) >= load(top) {
 			top = s
 		}
 	}
@@ -38,24 +37,9 @@ func mapHistoryRow(row HistoryRow) HistoryEntry {
 	return entry
 }
 
-// heavier compares by load, then reps, then RPE; a missing value ranks lowest.
-// RPE matters because Today records it on only the last set of a block.
-func heavier(a, b *LoggedSet) bool {
-	return cmp.Or(
-		compareOptional(a.ActualLoadKg, b.ActualLoadKg),
-		compareOptional(a.RepsActual, b.RepsActual),
-		compareOptional(a.ActualRpe, b.ActualRpe),
-	) > 0
-}
-
-func compareOptional[T cmp.Ordered](a, b *T) int {
-	switch {
-	case a == nil && b == nil:
+func load(s *LoggedSet) float64 {
+	if s.ActualLoadKg == nil {
 		return 0
-	case a == nil:
-		return -1
-	case b == nil:
-		return 1
 	}
-	return cmp.Compare(*a, *b)
+	return *s.ActualLoadKg
 }

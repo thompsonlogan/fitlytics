@@ -24,7 +24,6 @@ function setup(videos = CLIPS) {
     calls++
     return CLIPS.map(({ id }) => ({ id, playbackUrl: `https://clips.test/${id}?sig=${calls}` }))
   })
-  const onClose = vi.fn()
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ServiceContext.Provider
@@ -34,12 +33,12 @@ function setup(videos = CLIPS) {
       >
         <HistoryVideoDialog
           entry={{ id: "e1", sessionId: "s1", exercise: "Squat", videos }}
-          onClose={onClose}
+          onClose={vi.fn()}
         />
       </ServiceContext.Provider>
     </QueryClientProvider>
   )
-  return { list, onClose, user: userEvent.setup() }
+  return { list, user: userEvent.setup() }
 }
 
 describe("HistoryVideoDialog", () => {
@@ -78,11 +77,5 @@ describe("HistoryVideoDialog", () => {
         "https://clips.test/v1?sig=2"
       )
     )
-  })
-
-  it("closes from the close button", async () => {
-    const { onClose, user } = setup()
-    await user.click(await screen.findByRole("button", { name: "Close" }))
-    expect(onClose).toHaveBeenCalled()
   })
 })

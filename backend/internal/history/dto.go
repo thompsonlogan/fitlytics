@@ -35,14 +35,29 @@ type HistoryVideo struct {
 	Note     *string   `json:"note,omitempty"`
 } // @name HistoryVideo
 
+type OrderBy string
+
+const (
+	OrderByDate     OrderBy = "date"
+	OrderByWeight   OrderBy = "weight"
+	OrderByExercise OrderBy = "exercise"
+)
+
+type Order string
+
+const (
+	OrderAsc  Order = "asc"
+	OrderDesc Order = "desc"
+)
+
 type ListParams struct {
 	Limit   int32      `form:"limit"`
 	Offset  int32      `form:"offset"`
-	Query   string     `form:"q"`
+	Search  string     `form:"search"`
 	Muscle  string     `form:"muscle"`
 	Filmed  bool       `form:"filmed"`
 	From    *time.Time `form:"from"`
 	To      *time.Time `form:"to"`
-	OrderBy string     `form:"orderBy"`
-	Order   string     `form:"order"`
+	OrderBy OrderBy    `form:"orderBy"`
+	Order   Order      `form:"order"`
 }

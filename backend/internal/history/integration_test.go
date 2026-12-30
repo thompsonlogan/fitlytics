@@ -1,8 +1,10 @@
 package history
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/apierr"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 	"github.com/thompsonlogan/fitlytics/backend/internal/testdb"
 )
@@ -54,7 +57,7 @@ func (s *seeder) log(name, muscle string, sets ...seedSet) {
 
 	exerciseID, sessionID, entryID := uuid.New(), uuid.New(), uuid.New()
 	s.create(&generated.Exercise{ID: exerciseID, Name: name, CreatedByUserID: &s.userID, PrimaryMuscles: []string{muscle}})
-	s.create(&generated.Session{ID: sessionID, UserID: s.userID, State: "in_progress", StartedAt: &s.day})
+	s.create(&generated.Session{ID: sessionID, UserID: s.userID, State: models.SessionInProgress, StartedAt: &s.day})
 	s.create(&generated.SessionExercise{ID: entryID, SessionID: sessionID, Sequence: 1, ExerciseID: exerciseID, ExerciseNameSnapshot: name})
 
 	for i, set := range sets {
@@ -67,9 +70,9 @@ func (s *seeder) log(name, muscle string, sets ...seedSet) {
 			row.SetType = "working"
 		}
 		if row.State == "" {
-			row.State = "completed"
+			row.State = models.SetLogCompleted
 		}
-		if row.State == "completed" {
+		if row.State == models.SetLogCompleted {
 			row.CompletedAt = &s.day
 		}
 		if set.deleted {
@@ -81,6 +84,8 @@ func (s *seeder) log(name, muscle string, sets ...seedSet) {
 		}
 	}
 }
+
+func ptr[T any](v T) *T { return &v }
 
 func names(page *HistoryPage) []string {
 	out := []string{}
@@ -101,25 +106,28 @@ func TestHistory_Postgres(t *testing.T) {
 	s.userID = s.user()
 	s.log("Squat", "quads", // Jan 3
 		seedSet{load: ptr(100.0)},
-		seedSet{state: "skipped", load: ptr(150.0), video: "ready"})
+		seedSet{state: models.SetLogSkipped, load: ptr(150.0), video: models.VideoReady})
 	s.log("Pull-up", "lats", // Jan 4
 		seedSet{},
-		seedSet{rpe: ptr(8.0), video: "ready"})
+		seedSet{rpe: ptr(8.0), video: models.VideoReady})
 	s.log("Bench", "chest", // Jan 5
-		seedSet{kind: "warmup", load: ptr(200.0), video: "ready"},
+		seedSet{kind: models.SetTypeWarmup, load: ptr(200.0), video: models.VideoReady},
 		seedSet{load: ptr(120.0)},
-		seedSet{load: ptr(120.0), rpe: ptr(9.0), video: "pending"},
+		seedSet{load: ptr(120.0), rpe: ptr(9.0), video: models.VideoPending},
 		seedSet{load: ptr(250.0), deleted: true})
 	s.log("50% Deadlift", "hamstrings", // Jan 6
-		seedSet{state: "pending", reps: ptr(int32(5)), load: ptr(110.0)},
-		seedSet{state: "pending"})
-	s.log("Only skipped", "chest", seedSet{state: "skipped", load: ptr(90.0), rpe: ptr(7.0)})
-	s.log("Only warm-ups", "chest", seedSet{kind: "warmup", load: ptr(40.0)})
-	s.log("Untouched", "chest", seedSet{state: "pending"})
+		seedSet{state: models.SetLogPending, reps: ptr(int32(5)), load: ptr(110.0)},
+		seedSet{state: models.SetLogPending})
+	s.log("Only skipped", "chest", seedSet{state: models.SetLogSkipped, load: ptr(90.0), rpe: ptr(7.0)})
+	s.log("Only warm-ups", "chest", seedSet{kind: models.SetTypeWarmup, load: ptr(40.0)})
+	s.log("Untouched", "chest", seedSet{state: models.SetLogPending})
 
 	svc := NewService(NewRepository(db))
 	list := func(t *testing.T, p ListParams) *HistoryPage {
 		t.Helper()
+		p.Limit = cmp.Or(p.Limit, defaultLimit)
+		p.OrderBy = cmp.Or(p.OrderBy, OrderByDate)
+		p.Order = cmp.Or(p.Order, OrderDesc)
 		page, err := svc.List(context.Background(), s.userID, p)
 		if err != nil {
 			t.Fatal(err)
@@ -136,16 +144,16 @@ func TestHistory_Postgres(t *testing.T) {
 			total  int64
 		}{
 			{"newest first", ListParams{}, []string{"50% Deadlift", "Bench", "Pull-up", "Squat"}, 4},
-			{"heaviest performed set first, no load last", ListParams{OrderBy: "weight"},
+			{"heaviest performed set first, no load last", ListParams{OrderBy: OrderByWeight},
 				[]string{"Bench", "50% Deadlift", "Squat", "Pull-up"}, 4},
-			{"lightest first, no load still last", ListParams{OrderBy: "weight", Order: "asc"},
+			{"lightest first, no load still last", ListParams{OrderBy: OrderByWeight, Order: OrderAsc},
 				[]string{"Squat", "50% Deadlift", "Bench", "Pull-up"}, 4},
-			{"by name", ListParams{OrderBy: "exercise", Order: "asc"},
+			{"by name", ListParams{OrderBy: OrderByExercise, Order: OrderAsc},
 				[]string{"50% Deadlift", "Bench", "Pull-up", "Squat"}, 4},
 			{"filmed ignores warm-ups, skipped sets and unfinished uploads", ListParams{Filmed: true}, []string{"Pull-up"}, 1},
 			{"muscle", ListParams{Muscle: "chest"}, []string{"Bench"}, 1},
-			{"search is literal", ListParams{Query: "0% DEAD"}, []string{"50% Deadlift"}, 1},
-			{"search wildcards don't match", ListParams{Query: "s%t"}, []string{}, 0},
+			{"search is literal", ListParams{Search: "0% DEAD"}, []string{"50% Deadlift"}, 1},
+			{"search wildcards don't match", ListParams{Search: "s%t"}, []string{}, 0},
 			{"dates are inclusive", ListParams{From: &from, To: &to}, []string{"Bench", "Pull-up"}, 2},
 			{"second page", ListParams{Limit: 3, Offset: 3}, []string{"Squat"}, 4},
 		}
@@ -174,7 +182,7 @@ func TestHistory_Postgres(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.exercise, func(t *testing.T) {
-				page := list(t, ListParams{Query: tt.exercise})
+				page := list(t, ListParams{Search: tt.exercise})
 				if len(page.Entries) != 1 {
 					t.Fatalf("want 1 entry, got %q", names(page))
 				}
@@ -183,8 +191,8 @@ func TestHistory_Postgres(t *testing.T) {
 				for _, v := range e.Videos {
 					filmed = append(filmed, v.SetIndex)
 				}
-				if e.Sets != tt.sets || compareOptional(e.TopLoadKg, tt.load) != 0 ||
-					compareOptional(e.TopRpe, tt.rpe) != 0 || !slices.Equal(filmed, tt.filmed) {
+				if e.Sets != tt.sets || !reflect.DeepEqual(e.TopLoadKg, tt.load) ||
+					!reflect.DeepEqual(e.TopRpe, tt.rpe) || !slices.Equal(filmed, tt.filmed) {
 					t.Errorf("want %+v, got %+v", tt, e)
 				}
 			})
@@ -192,7 +200,9 @@ func TestHistory_Postgres(t *testing.T) {
 	})
 
 	t.Run("rejects an unknown muscle", func(t *testing.T) {
-		_, err := svc.List(context.Background(), s.userID, ListParams{Muscle: "spleen"})
+		_, err := svc.List(context.Background(), s.userID, ListParams{
+			Muscle: "spleen", Limit: defaultLimit, OrderBy: OrderByDate, Order: OrderDesc,
+		})
 		if !errors.Is(err, apierr.ErrInvalidInput) {
 			t.Errorf("want ErrInvalidInput, got %v", err)
 		}

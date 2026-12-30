@@ -14,7 +14,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useSessionVideos } from "@/hooks/use-set-videos"
-import { formatLoad, formatLogDate } from "@/lib/history-format"
+import { formatLoad, formatLogDate } from "@/lib/history"
 import type { HistoryEntry } from "@/services/generated"
 
 type HistoryVideoDialogProps = {
@@ -24,8 +24,6 @@ type HistoryVideoDialogProps = {
 
 const MEDIA = "aspect-[4/3] max-h-80 w-full rounded-md md:aspect-video"
 
-// Read-only review of an entry's filmed sets. The entry says which sets were
-// filmed; the session's video list supplies their short-lived playback URLs.
 export function HistoryVideoDialog({ entry, onClose }: HistoryVideoDialogProps) {
   const clips = entry.videos ?? []
   const [clipId, setClipId] = useState(clips[0]?.id)

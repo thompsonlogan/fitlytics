@@ -50,7 +50,7 @@ func get(svc Service, userID uuid.UUID, query string) *httptest.ResponseRecorder
 func TestHandlerList_BindsQueryAndScopesToCaller(t *testing.T) {
 	userID := uuid.New()
 	svc := &fakeService{page: &HistoryPage{Total: 1, Entries: []HistoryEntry{{Exercise: "Squat"}}}}
-	w := get(svc, userID, "q=squat&muscle=quads&filmed=true&orderBy=weight&order=asc&limit=10&offset=20"+
+	w := get(svc, userID, "search=squat&muscle=quads&filmed=true&orderBy=weight&order=asc&limit=10&offset=20"+
 		"&from=2026-01-01T05:00:00.000Z&to=2026-02-01T04:59:59.999Z")
 
 	if w.Code != http.StatusOK {
@@ -64,7 +64,7 @@ func TestHandlerList_BindsQueryAndScopesToCaller(t *testing.T) {
 		t.Errorf("date range: from=%v to=%v", p.From, p.To)
 	}
 	p.From, p.To = nil, nil
-	want := ListParams{Query: "squat", Muscle: "quads", Filmed: true, OrderBy: "weight", Order: "asc", Limit: 10, Offset: 20}
+	want := ListParams{Search: "squat", Muscle: "quads", Filmed: true, OrderBy: OrderByWeight, Order: OrderAsc, Limit: 10, Offset: 20}
 	if p != want {
 		t.Errorf("params: want %+v, got %+v", want, p)
 	}
@@ -75,6 +75,14 @@ func TestHandlerList_BindsQueryAndScopesToCaller(t *testing.T) {
 	}
 	if page.Total != 1 || len(page.Entries) != 1 || page.Entries[0].Exercise != "Squat" {
 		t.Errorf("body: %+v", page)
+	}
+}
+
+func TestHandlerList_DefaultsToNewestFirst(t *testing.T) {
+	svc := &fakeService{}
+	get(svc, uuid.New(), "")
+	if want := (ListParams{Limit: 15, OrderBy: OrderByDate, Order: OrderDesc}); svc.gotParams != want {
+		t.Errorf("params: want %+v, got %+v", want, svc.gotParams)
 	}
 }
 

@@ -23,7 +23,6 @@ func mapProgramSummaries(rows []generated.Program) []ProgramSummaryResponse {
 	return out
 }
 
-// mapBlockRanges expects blocks and weeks sorted by sequence.
 func mapBlockRanges(p generated.Program) []ProgramBlockRangeResponse {
 	out := make([]ProgramBlockRangeResponse, 0, len(p.Blocks))
 	for _, b := range p.Blocks {

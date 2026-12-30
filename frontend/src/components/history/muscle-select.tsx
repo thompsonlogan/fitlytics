@@ -1,11 +1,16 @@
 import { OptionMenu } from "@/components/history/option-menu"
-import { muscleLabel } from "@/lib/history-format"
 
 type MuscleSelectProps = {
   muscles: string[]
   value: string | null
   onChange: (muscle: string | null) => void
   className?: string
+}
+
+// "front_delts" → "Front delts"
+function muscleLabel(muscle: string): string {
+  const words = muscle.replaceAll("_", " ")
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
 export function MuscleSelect({ muscles, value, onChange, className }: MuscleSelectProps) {

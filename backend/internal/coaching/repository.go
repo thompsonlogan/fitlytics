@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 	"github.com/thompsonlogan/fitlytics/backend/internal/query"
 )
@@ -375,7 +376,7 @@ func (r *repository) MetricsByUser(ctx context.Context, userIDs, programIDs []uu
 			Join(pw, pw.ID.EqCol(pd.ProgramWeekID)).
 			Where(
 				ss.UserID.In(ids...),
-				ss.State.Eq(sessionStateCompleted),
+				ss.State.Eq(models.SessionCompleted),
 				ss.StartedAt.Gte(since),
 				pw.ProgramID.In(uuidValues(programIDs)...),
 			).
@@ -405,7 +406,7 @@ func (r *repository) MetricsByUser(ctx context.Context, userIDs, programIDs []uu
 		Join(ss, ss.ID.EqCol(se.SessionID)).
 		Where(
 			sl.UserID.In(ids...),
-			sl.State.Eq(setLogStateCompleted),
+			sl.State.Eq(models.SetLogCompleted),
 			ss.StartedAt.Gte(since),
 		).
 		Group(sl.UserID).
@@ -438,7 +439,7 @@ func (r *repository) UnreviewedVideoCountByUser(ctx context.Context, userIDs []u
 	}
 	err := sv.WithContext(ctx).
 		Select(sv.UserID, sv.ID.Count().As("count")).
-		Where(sv.UserID.In(uuidValues(userIDs)...), sv.Status.Eq(videoStatusReady), sv.ReviewedAt.IsNull()).
+		Where(sv.UserID.In(uuidValues(userIDs)...), sv.Status.Eq(models.VideoReady), sv.ReviewedAt.IsNull()).
 		Group(sv.UserID).
 		Scan(&rows)
 	if err != nil {

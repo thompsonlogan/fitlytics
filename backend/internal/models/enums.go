@@ -1,0 +1,27 @@
+package models
+
+// Values of the set_type enum.
+const (
+	SetTypeWarmup = "warmup"
+)
+
+// Values of set_logs.state.
+const (
+	SetLogPending   = "pending"
+	SetLogCompleted = "completed"
+	SetLogSkipped   = "skipped"
+)
+
+// Values of sessions.state.
+const (
+	SessionPlanned    = "planned"
+	SessionInProgress = "in_progress"
+	SessionCompleted  = "completed"
+)
+
+// Values of set_videos.status.
+const (
+	VideoPending = "pending"
+	VideoReady   = "ready"
+	VideoFailed  = "failed"
+)

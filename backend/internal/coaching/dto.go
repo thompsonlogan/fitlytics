@@ -12,12 +12,6 @@ const (
 )
 
 const (
-	setLogStateCompleted  = "completed"
-	sessionStateCompleted = "completed"
-	videoStatusReady      = "ready"
-)
-
-const (
 	AthleteStatusNew       = "new"
 	AthleteStatusAttention = "attention"
 	AthleteStatusOnTrack   = "on-track"

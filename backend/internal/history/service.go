@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -29,8 +28,7 @@ const (
 )
 
 func (s *service) List(ctx context.Context, ownerUserID uuid.UUID, p ListParams) (*HistoryPage, error) {
-	p, err := normalizeParams(p)
-	if err != nil {
+	if err := validateParams(p); err != nil {
 		return nil, err
 	}
 
@@ -54,37 +52,25 @@ func (s *service) List(ctx context.Context, ownerUserID uuid.UUID, p ListParams)
 	}, nil
 }
 
-func normalizeParams(p ListParams) (ListParams, error) {
-	if p.Limit <= 0 {
-		p.Limit = defaultLimit
-	} else if p.Limit > maxLimit {
-		p.Limit = maxLimit
+func validateParams(p ListParams) error {
+	if p.Limit < 1 || p.Limit > maxLimit {
+		return fmt.Errorf("%w: limit must be between 1 and %d", apierr.ErrInvalidInput, maxLimit)
 	}
 	if p.Offset < 0 {
-		p.Offset = 0
+		return fmt.Errorf("%w: offset must not be negative", apierr.ErrInvalidInput)
 	}
-
-	p.Query = strings.TrimSpace(p.Query)
-
 	switch p.OrderBy {
-	case "":
-		p.OrderBy = "date"
-	case "date", "weight", "exercise":
+	case OrderByDate, OrderByWeight, OrderByExercise:
 	default:
-		return p, fmt.Errorf("%w: orderBy must be one of date, weight, exercise", apierr.ErrInvalidInput)
+		return fmt.Errorf("%w: orderBy must be one of date, weight, exercise", apierr.ErrInvalidInput)
 	}
-
 	switch p.Order {
-	case "":
-		p.Order = "desc"
-	case "asc", "desc":
+	case OrderAsc, OrderDesc:
 	default:
-		return p, fmt.Errorf("%w: order must be one of asc, desc", apierr.ErrInvalidInput)
+		return fmt.Errorf("%w: order must be one of asc, desc", apierr.ErrInvalidInput)
 	}
-
 	if p.From != nil && p.To != nil && p.From.After(*p.To) {
-		return p, fmt.Errorf("%w: from must be on or before to", apierr.ErrInvalidInput)
+		return fmt.Errorf("%w: from must be on or before to", apierr.ErrInvalidInput)
 	}
-
-	return p, nil
+	return nil
 }

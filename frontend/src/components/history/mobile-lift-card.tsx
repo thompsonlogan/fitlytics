@@ -1,6 +1,5 @@
 import { HistoryVideoCell } from "@/components/history/history-video-cell"
-import { RpeValue } from "@/components/history/rpe-value"
-import { formatLoad, formatLogDate } from "@/lib/history-format"
+import { formatLoad, formatLogDate } from "@/lib/history"
 import type { HistoryEntry } from "@/services/generated"
 
 type MobileLiftCardProps = {
@@ -13,7 +12,7 @@ export function MobileLiftCard({ entry, onOpenVideos }: MobileLiftCardProps) {
     ["Sets", entry.sets ?? 0],
     ["Reps", entry.reps ?? "—"],
     ["Weight", formatLoad(entry.topLoadKg)],
-    ["RPE", <RpeValue key="rpe" value={entry.topRpe} />],
+    ["RPE", entry.topRpe ?? "—"],
   ] as const
 
   return (

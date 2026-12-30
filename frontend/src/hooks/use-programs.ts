@@ -9,6 +9,5 @@ export function usePrograms() {
   return useQuery({
     queryKey: ["programs"],
     queryFn: () => programsApi.apiProgramsGet(),
-    staleTime: 5 * 60 * 1000,
   })
 }

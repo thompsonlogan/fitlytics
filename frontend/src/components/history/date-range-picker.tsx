@@ -6,7 +6,7 @@ import type { DateRange } from "react-day-picker"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { ALL_TIME, customRange, lastDays, rangeLabel, type HistoryRange } from "@/lib/history-range"
+import { ALL_TIME, endOfDay, logDateFormat, type HistoryRange } from "@/lib/history"
 import { cn } from "@/lib/utils"
 
 type DateRangePickerProps = {
@@ -15,6 +15,25 @@ type DateRangePickerProps = {
   blockRange: HistoryRange | null
   onChange: (range: HistoryRange) => void
   className?: string
+}
+
+const PRESET_LABELS = {
+  all: "All time",
+  "30d": "Last 30 days",
+  "90d": "Last 90 days",
+  block: "This block",
+}
+
+function rangeLabel({ preset, from, to }: HistoryRange): string {
+  if (preset !== "custom") return PRESET_LABELS[preset]
+  return from && to ? logDateFormat.formatRange(from, to) : "Custom"
+}
+
+// The last n calendar days, today included.
+function lastDays(n: 30 | 90): HistoryRange {
+  const now = new Date()
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (n - 1))
+  return { preset: `${n}d`, from, to: endOfDay(now) }
 }
 
 export function DateRangePicker({ value, blockRange, onChange, className }: DateRangePickerProps) {
@@ -31,8 +50,11 @@ export function DateRangePicker({ value, blockRange, onChange, className }: Date
   }
 
   const handleSelect = (range: DateRange | undefined) => {
-    if (range?.from && range.to) pick(customRange(range.from, range.to))
-    else setDraft(range)
+    if (range?.from && range.to) {
+      pick({ preset: "custom", from: range.from, to: endOfDay(range.to) })
+    } else {
+      setDraft(range)
+    }
   }
 
   return (
