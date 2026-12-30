@@ -145,6 +145,18 @@ func TestCreateUpload_RejectsInvalidMetadata(t *testing.T) {
 			name: "overlong note",
 			in:   CreateVideoUploadRequest{Filename: "x.mp4", ContentType: "video/mp4", SizeBytes: 10, Note: ptr(repeatRune('n', maxVideoNoteChars+1))},
 		},
+		{
+			name: "unsupported content type",
+			in:   CreateVideoUploadRequest{Filename: "x.gif", ContentType: "image/gif", SizeBytes: 10},
+		},
+		{
+			name: "oversize",
+			in:   CreateVideoUploadRequest{Filename: "x.mp4", ContentType: "video/mp4", SizeBytes: 600 * 1024 * 1024},
+		},
+		{
+			name: "empty file",
+			in:   CreateVideoUploadRequest{Filename: "x.mp4", ContentType: "video/mp4", SizeBytes: 0},
+		},
 	}
 
 	for _, tc := range cases {
@@ -183,33 +195,6 @@ func TestCreateUpload_AcceptsMetadataBoundaries(t *testing.T) {
 	}
 	if inserted == nil || inserted.Note == nil || *inserted.Note != note {
 		t.Fatalf("expected boundary note to reach repository, row=%+v", inserted)
-	}
-}
-
-func TestCreateUpload_RejectsUnsupportedContentType(t *testing.T) {
-	svc := NewService(&fakeRepo{}, &fakeStore{}, testLimits(), silentLogger())
-	_, err := svc.CreateUpload(context.Background(), uuid.New(), uuid.New(), uuid.New(),
-		CreateVideoUploadRequest{Filename: "x.gif", ContentType: "image/gif", SizeBytes: 10})
-	if !errors.Is(err, apierr.ErrInvalidInput) {
-		t.Fatalf("want ErrInvalidInput, got %v", err)
-	}
-}
-
-func TestCreateUpload_RejectsOversize(t *testing.T) {
-	svc := NewService(&fakeRepo{}, &fakeStore{}, testLimits(), silentLogger())
-	_, err := svc.CreateUpload(context.Background(), uuid.New(), uuid.New(), uuid.New(),
-		CreateVideoUploadRequest{Filename: "x.mp4", ContentType: "video/mp4", SizeBytes: 600 * 1024 * 1024})
-	if !errors.Is(err, apierr.ErrInvalidInput) {
-		t.Fatalf("want ErrInvalidInput, got %v", err)
-	}
-}
-
-func TestCreateUpload_RejectsNonPositiveSize(t *testing.T) {
-	svc := NewService(&fakeRepo{}, &fakeStore{}, testLimits(), silentLogger())
-	_, err := svc.CreateUpload(context.Background(), uuid.New(), uuid.New(), uuid.New(),
-		CreateVideoUploadRequest{Filename: "x.mp4", ContentType: "video/mp4", SizeBytes: 0})
-	if !errors.Is(err, apierr.ErrInvalidInput) {
-		t.Fatalf("want ErrInvalidInput, got %v", err)
 	}
 }
 
@@ -464,9 +449,10 @@ func TestFinalize_ContentTypeMismatchIsDeletedAndRejected(t *testing.T) {
 	}
 }
 
-func TestFinalize_MatchingContentTypePasses(t *testing.T) {
+func TestFinalize_HappyPathMarksReadyWithPlayback(t *testing.T) {
 	id := uuid.New()
 	repo := &fakeRepo{
+		// Reserved size and type match what landed, so the integrity check passes.
 		getOwnedFn: func(context.Context, uuid.UUID, uuid.UUID) (*generated.SetVideo, error) {
 			return typedRow(id, 4096, "video/mp4"), nil
 		},
@@ -476,31 +462,6 @@ func TestFinalize_MatchingContentTypePasses(t *testing.T) {
 	}
 	store := &fakeStore{headFn: func(context.Context, string) (storage.HeadResult, error) {
 		return storage.HeadResult{SizeBytes: 4096, ContentType: "video/mp4"}, nil
-	}}
-	svc := NewService(repo, store, testLimits(), silentLogger())
-
-	out, err := svc.Finalize(context.Background(), id, uuid.New())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if out.Status != "ready" {
-		t.Fatalf("expected ready video, got %+v", out)
-	}
-}
-
-func TestFinalize_HappyPathMarksReadyWithPlayback(t *testing.T) {
-	id := uuid.New()
-	repo := &fakeRepo{
-		// Reserved size matches what landed, so the integrity check passes.
-		getOwnedFn: func(context.Context, uuid.UUID, uuid.UUID) (*generated.SetVideo, error) {
-			return sizedRow(id, 4096), nil
-		},
-		markReadyFn: func(_ context.Context, v uuid.UUID, size int64) (*generated.SetVideo, error) {
-			return &generated.SetVideo{ID: v, Status: "ready", StorageKey: "k.mp4", SizeBytes: &size}, nil
-		},
-	}
-	store := &fakeStore{headFn: func(context.Context, string) (storage.HeadResult, error) {
-		return storage.HeadResult{SizeBytes: 4096}, nil
 	}}
 	svc := NewService(repo, store, testLimits(), silentLogger())
 

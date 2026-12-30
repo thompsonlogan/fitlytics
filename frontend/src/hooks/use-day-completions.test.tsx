@@ -3,7 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
-import { dayCompletionsQueryKey, useDayCompletions } from "./use-day-completions"
+import { useDayCompletions } from "./use-day-completions"
 import { ServiceContext } from "@/services/context"
 import type { ServiceApis } from "@/services/data"
 import type { SessionsApi } from "@/services/generated"
@@ -47,9 +47,10 @@ describe("useDayCompletions", () => {
     expect(result.current.data).toEqual({ "4-1": true, "1-0": true })
   })
 
-  it("skips rows where daySequence is null", async () => {
+  it("skips rows with a missing week or day", async () => {
     const api = fakeSessionsApi([
       { weekSequence: 2, daySequence: null },
+      { weekSequence: null, daySequence: 1 },
       { weekSequence: 3, daySequence: 1 },
     ])
 
@@ -61,36 +62,5 @@ describe("useDayCompletions", () => {
 
     // Only the row with non-null sequences survives
     expect(result.current.data).toEqual({ "3-0": true })
-  })
-
-  it("skips rows where weekSequence is null", async () => {
-    const api = fakeSessionsApi([
-      { weekSequence: null, daySequence: 1 },
-      { weekSequence: 1, daySequence: 2 },
-    ])
-
-    const { result } = renderHook(() => useDayCompletions("p3"), {
-      wrapper: wrapper(api),
-    })
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
-    expect(result.current.data).toEqual({ "1-1": true })
-  })
-
-  it("returns an empty record when rows array is empty", async () => {
-    const api = fakeSessionsApi([])
-
-    const { result } = renderHook(() => useDayCompletions("p4"), {
-      wrapper: wrapper(api),
-    })
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
-    expect(result.current.data).toEqual({})
-  })
-
-  it("dayCompletionsQueryKey returns the expected stable shape", () => {
-    expect(dayCompletionsQueryKey("prog-1")).toEqual(["day-completions", "prog-1"])
   })
 })

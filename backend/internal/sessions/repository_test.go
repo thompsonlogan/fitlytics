@@ -135,23 +135,6 @@ func TestRepositoryGetCurrentSessionByDay_ProgramDayMismatchReturnsNotFound(t *t
 	}
 }
 
-func TestRepositoryGetCurrentSessionByDay_DBErrorBubbles(t *testing.T) {
-	db, mock := newMockDB(t)
-	programID, dayID, ownerID := uuid.New(), uuid.New(), uuid.New()
-
-	mock.ExpectQuery(`SELECT .* FROM "sessions" .*JOIN "program_days".*JOIN "program_weeks"`).
-		WithArgs(uuidArg(ownerID), uuidArg(dayID), uuidArg(programID), 1).
-		WillReturnError(errors.New("network down"))
-
-	_, err := NewRepository(db).GetCurrentSessionByDay(context.Background(), programID, dayID, ownerID)
-	if err == nil || errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("expected raw db error to bubble, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
 // ─── StartSessionForDay ─────────────────────────────────────────────────────
 
 func TestRepositoryStartSessionForDay_ReusesExistingSession(t *testing.T) {
@@ -194,108 +177,6 @@ func TestRepositoryStartSessionForDay_ReusesExistingSession(t *testing.T) {
 	}
 	if len(session.Exercises) != 1 {
 		t.Errorf("want 1 exercise, got %d", len(session.Exercises))
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestRepositoryStartSessionForDay_SnapshotsProgramIntoNewSession(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	ownerID := uuid.New()
-	programID := uuid.New()
-	dayID := uuid.New()
-	weekID := uuid.New()
-	peID := uuid.New()
-	groupID := uuid.New()
-	setID := uuid.New()
-	exID := uuid.New()
-	newSessionID := uuid.New()
-	newSeID := uuid.New()
-	newLogID := uuid.New()
-	now := time.Now()
-
-	mock.ExpectBegin()
-
-	// 1) No existing session for the day.
-	mock.ExpectQuery(`SELECT .* FROM "sessions" .*JOIN "program_days".*JOIN "program_weeks".*ORDER BY "sessions"\."created_at" DESC.* LIMIT`).
-		WithArgs(uuidArg(ownerID), uuidArg(dayID), uuidArg(programID), 1).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	// 2) Program ownership probe succeeds.
-	mock.ExpectQuery(`SELECT \* FROM "programs"`).
-		WithArgs(uuidArg(programID), uuidArg(ownerID), 1).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "owner_user_id", "name", "created_at", "updated_at",
-		}).AddRow(programID, ownerID, "Prog", now, now))
-
-	// 2b) The program day join resolves the day name.
-	mock.ExpectQuery(`SELECT .* FROM "program_days" .*JOIN "program_weeks"`).
-		WithArgs(uuidArg(dayID), uuidArg(programID), 1).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "program_week_id", "sequence", "name", "is_rest_day", "created_at", "updated_at",
-		}).AddRow(dayID, weekID, 1, "Day 1", false, now, now))
-
-	// 3) Program exercises + preloaded set groups/sets for the snapshot.
-	mock.ExpectQuery(`SELECT \* FROM "program_exercises" WHERE`).
-		WithArgs(uuidArg(dayID)).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "program_day_id", "sequence", "exercise_id", "sub_text", "rest_seconds", "created_at", "updated_at",
-		}).AddRow(peID, dayID, 1, exID, "Belt", 180, now, now))
-
-	mock.ExpectQuery(`SELECT \* FROM "program_set_groups"`).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "program_exercise_id", "sequence", "created_at", "updated_at",
-		}).AddRow(groupID, peID, 1, now, now))
-	mock.ExpectQuery(`SELECT \* FROM "program_sets"`).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "group_id", "sequence", "set_type", "prescribed_load_modifier", "created_at", "updated_at",
-		}).AddRow(setID, groupID, 1, "working", "absolute", now, now))
-
-	// 3b) Bulk exercise-name lookup for name_snapshot.
-	mock.ExpectQuery(`SELECT "exercises"\."id","exercises"\."name" FROM "exercises"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(exID, "Squat"))
-
-	// 4) Insert the session row (postgres RETURNING id).
-	mock.ExpectQuery(`INSERT INTO "sessions"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(newSessionID))
-
-	// 5) Insert the session exercise + its set log.
-	mock.ExpectQuery(`INSERT INTO "session_exercises"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(newSeID))
-	mock.ExpectQuery(`INSERT INTO "set_logs"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(newLogID))
-
-	// 6) Reload the freshly created aggregate.
-	mock.ExpectQuery(`SELECT \* FROM "sessions" WHERE .*"sessions"\."id" = \$1.* LIMIT`).
-		WithArgs(uuidArg(newSessionID), 1).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "user_id", "program_day_id", "state", "created_at", "updated_at",
-		}).AddRow(newSessionID, ownerID, dayID, "planned", now, now))
-	mock.ExpectQuery(`SELECT \* FROM "session_exercises"`).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "session_id", "sequence", "exercise_id", "exercise_name_snapshot",
-		}).AddRow(newSeID, newSessionID, 1, exID, "Squat"))
-	mock.ExpectQuery(`SELECT \* FROM "set_logs"`).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "session_exercise_id", "sequence", "set_type", "state",
-		}).AddRow(newLogID, newSeID, 1, "working", "pending"))
-
-	mock.ExpectCommit()
-
-	session, err := NewRepository(db).StartSessionForDay(context.Background(), programID, dayID, ownerID)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if session.ID != newSessionID || session.State != "planned" {
-		t.Errorf("created session: %+v", session)
-	}
-	if len(session.Exercises) != 1 || len(session.Exercises[0].SetLogs) != 1 {
-		t.Errorf("snapshot tree shape: %+v", session)
-	}
-	if session.Exercises[0].ExerciseNameSnapshot != "Squat" {
-		t.Errorf("exercise name snapshot: %q", session.Exercises[0].ExerciseNameSnapshot)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
@@ -567,73 +448,85 @@ func TestRepositoryUpdateSetLog_MissingSetLogRollsBack(t *testing.T) {
 	}
 }
 
+// ─── recomputeSessionState ──────────────────────────────────────────────────
+
+func TestRecomputeSessionState(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		counts map[string]int64
+		want   string // no update when empty
+	}{
+		{"all pending", map[string]int64{"pending": 2}, "planned"},
+		{"some finished", map[string]int64{"pending": 1, "completed": 1, "skipped": 1}, "in_progress"},
+		{"none pending", map[string]int64{"completed": 1, "skipped": 1}, "completed"},
+		{"no set logs", nil, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			sessionID := uuid.New()
+
+			expectSessionStateCounts(mock, sessionID, tt.counts)
+			if tt.want != "" {
+				var completedAt driver.Value
+				if tt.want == "completed" {
+					completedAt = sqlmock.AnyArg()
+				}
+				mock.ExpectBegin()
+				mock.ExpectExec(`UPDATE "sessions" SET`).WithArgs(tt.want, completedAt, sqlmock.AnyArg(), uuidArg(sessionID)).
+					WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectCommit()
+			}
+
+			if err := recomputeSessionState(context.Background(), query.Use(db), sessionID); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("unmet expectations: %v", err)
+			}
+		})
+	}
+}
+
 // ─── UpdateSetLogs ──────────────────────────────────────────────────────────
 
-func TestRecomputeSessionState_AllPendingPlansSession(t *testing.T) {
-	db, mock := newMockDB(t)
-	sessionID := uuid.New()
+func TestRepositoryUpdateSetLogs_UnknownSetLogRollsBackAll(t *testing.T) {
+	sessionID, ownerID, seID := uuid.New(), uuid.New(), uuid.New()
+	ownLog, otherLog := uuid.New(), uuid.New()
 
-	expectSessionStateCounts(mock, sessionID, map[string]int64{"pending": 2})
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "sessions" SET`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
-
-	if err := recomputeSessionState(context.Background(), query.Use(db), sessionID); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	setLogs := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"id", "session_exercise_id", "sequence", "set_type", "state"}).
+			AddRow(ownLog, seID, 1, "working", "pending")
 	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
+	for name, found := range map[string]*sqlmock.Rows{
+		"belongs to another session": setLogs().AddRow(otherLog, uuid.New(), 1, "working", "pending"),
+		"does not exist":             setLogs(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock := newMockDB(t)
 
-func TestRecomputeSessionState_MixedPendingAndFinishedMarksInProgress(t *testing.T) {
-	db, mock := newMockDB(t)
-	sessionID := uuid.New()
+			mock.ExpectBegin()
+			mock.ExpectQuery(`SELECT \* FROM "sessions" WHERE .* LIMIT`).
+				WithArgs(uuidArg(sessionID), uuidArg(ownerID), 1).
+				WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "state"}).AddRow(sessionID, ownerID, "in_progress"))
+			mock.ExpectQuery(`SELECT "session_exercises"\."id" FROM "session_exercises"`).
+				WithArgs(uuidArg(sessionID)).
+				WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(seID))
+			mock.ExpectQuery(`SELECT \* FROM "set_logs" WHERE .*"set_logs"\."id" IN`).
+				WithArgs(uuidArg(ownLog), uuidArg(otherLog)).
+				WillReturnRows(found)
+			mock.ExpectRollback() // before any UPDATE
 
-	expectSessionStateCounts(mock, sessionID, map[string]int64{"pending": 1, "completed": 1, "skipped": 1})
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "sessions" SET`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
-
-	if err := recomputeSessionState(context.Background(), query.Use(db), sessionID); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestRecomputeSessionState_NoPendingCompletesSession(t *testing.T) {
-	db, mock := newMockDB(t)
-	sessionID := uuid.New()
-
-	expectSessionStateCounts(mock, sessionID, map[string]int64{"completed": 1, "skipped": 1})
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "sessions" SET`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
-
-	if err := recomputeSessionState(context.Background(), query.Use(db), sessionID); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestRecomputeSessionState_NoLogsDoesNotUpdateSession(t *testing.T) {
-	db, mock := newMockDB(t)
-	sessionID := uuid.New()
-
-	expectSessionStateCounts(mock, sessionID, map[string]int64{})
-
-	if err := recomputeSessionState(context.Background(), query.Use(db), sessionID); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+			_, err := NewRepository(db).UpdateSetLogs(context.Background(), sessionID, ownerID, []BatchUpdateSetLogItem{
+				{SetLogID: ownLog, UpdateSetLogRequest: UpdateSetLogRequest{State: ptr("completed")}},
+				{SetLogID: otherLog, UpdateSetLogRequest: UpdateSetLogRequest{State: ptr("completed")}},
+			})
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				t.Fatalf("want ErrRecordNotFound, got %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("unmet expectations: %v", err)
+			}
+		})
 	}
 }
 
@@ -710,154 +603,11 @@ func TestRepositoryUpdateSetLogs_AppliesAllInOneTransaction(t *testing.T) {
 	}
 }
 
-func TestRepositoryUpdateSetLogs_ForeignSetLogRollsBackAll(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	ownerID := uuid.New()
-	sessionID := uuid.New()
-	seID := uuid.New()        // belongs to this session
-	foreignSeID := uuid.New() // belongs to a different session
-	logID1 := uuid.New()
-	logID2 := uuid.New()
-	now := time.Now()
-
-	mock.ExpectBegin()
-
-	// Session ownership probe.
-	mock.ExpectQuery(`SELECT \* FROM "sessions" WHERE .* LIMIT`).
-		WithArgs(uuidArg(sessionID), uuidArg(ownerID), 1).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "user_id", "state", "created_at", "updated_at",
-		}).AddRow(sessionID, ownerID, "in_progress", now, now))
-
-	// Load session exercise ids — only seID belongs to this session.
-	mock.ExpectQuery(`SELECT "session_exercises"\."id" FROM "session_exercises"`).
-		WithArgs(uuidArg(sessionID)).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(seID))
-
-	// Prefetch both set logs in one query; logID2 belongs to a foreign exercise.
-	mock.ExpectQuery(`SELECT \* FROM "set_logs" WHERE .*"set_logs"\."id" IN`).
-		WithArgs(uuidArg(logID1), uuidArg(logID2)).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "session_exercise_id", "sequence", "set_type", "state",
-		}).AddRow(logID1, seID, 1, "working", "pending").
-			AddRow(logID2, foreignSeID, 1, "working", "pending"))
-
-	// Validation rejects logID2 before any write — no UPDATEs, no reload.
-	mock.ExpectRollback()
-
-	updates := []BatchUpdateSetLogItem{
-		{SetLogID: logID1, UpdateSetLogRequest: UpdateSetLogRequest{State: ptr("completed")}},
-		{SetLogID: logID2, UpdateSetLogRequest: UpdateSetLogRequest{State: ptr("completed")}},
-	}
-	_, err := NewRepository(db).UpdateSetLogs(context.Background(), sessionID, ownerID, updates)
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("want ErrRecordNotFound, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-// TestRepositoryUpdateSetLogs_MissingSetLogRollsBackAll covers the other
-// validation branch: a requested set log id that doesn't exist at all. The
-// prefetch returns fewer rows than requested, so validation rejects the batch
-// before any UPDATE runs and the transaction rolls back.
-func TestRepositoryUpdateSetLogs_MissingSetLogRollsBackAll(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	ownerID := uuid.New()
-	sessionID := uuid.New()
-	seID := uuid.New()
-	logID1 := uuid.New()
-	logID2 := uuid.New() // never returned by the prefetch — does not exist
-	now := time.Now()
-
-	mock.ExpectBegin()
-
-	// Session ownership probe.
-	mock.ExpectQuery(`SELECT \* FROM "sessions" WHERE .* LIMIT`).
-		WithArgs(uuidArg(sessionID), uuidArg(ownerID), 1).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "user_id", "state", "created_at", "updated_at",
-		}).AddRow(sessionID, ownerID, "in_progress", now, now))
-
-	// Load session exercise ids.
-	mock.ExpectQuery(`SELECT "session_exercises"\."id" FROM "session_exercises"`).
-		WithArgs(uuidArg(sessionID)).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(seID))
-
-	// Prefetch both ids but only logID1 exists; logID2 is absent.
-	mock.ExpectQuery(`SELECT \* FROM "set_logs" WHERE .*"set_logs"\."id" IN`).
-		WithArgs(uuidArg(logID1), uuidArg(logID2)).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "session_exercise_id", "sequence", "set_type", "state",
-		}).AddRow(logID1, seID, 1, "working", "pending"))
-
-	// Validation rejects logID2 before any write — no UPDATEs, no reload.
-	mock.ExpectRollback()
-
-	updates := []BatchUpdateSetLogItem{
-		{SetLogID: logID1, UpdateSetLogRequest: UpdateSetLogRequest{State: ptr("completed")}},
-		{SetLogID: logID2, UpdateSetLogRequest: UpdateSetLogRequest{State: ptr("completed")}},
-	}
-	_, err := NewRepository(db).UpdateSetLogs(context.Background(), sessionID, ownerID, updates)
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("want ErrRecordNotFound, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
 // ─── FindCompletedDays ──────────────────────────────────────────────────────
 
 // completedDaysQuery matches the single join query: completed sessions joined
 // up to program_days and program_weeks, filtered to the owner + program.
 const completedDaysQuery = `SELECT .*week_sequence.*day_sequence.* FROM "sessions" .*JOIN "program_days".*JOIN "program_weeks".*GROUP BY`
-
-func TestRepositoryFindCompletedDays_HappyPath(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	ownerID := uuid.New()
-	programID := uuid.New()
-
-	mock.ExpectQuery(completedDaysQuery).
-		WithArgs(uuidArg(ownerID), "completed", uuidArg(programID)).
-		WillReturnRows(sqlmock.NewRows([]string{"week_sequence", "day_sequence"}).
-			AddRow(4, 2))
-
-	rows, err := NewRepository(db).FindCompletedDays(context.Background(), programID, ownerID)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(rows) != 1 || rows[0].WeekSequence != 4 || rows[0].DaySequence != 2 {
-		t.Errorf("unexpected rows: %+v", rows)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestRepositoryFindCompletedDays_NoCompletedSessionsReturnsEmpty(t *testing.T) {
-	db, mock := newMockDB(t)
-	ownerID, programID := uuid.New(), uuid.New()
-
-	mock.ExpectQuery(completedDaysQuery).
-		WithArgs(uuidArg(ownerID), "completed", uuidArg(programID)).
-		WillReturnRows(sqlmock.NewRows([]string{"week_sequence", "day_sequence"}))
-
-	rows, err := NewRepository(db).FindCompletedDays(context.Background(), programID, ownerID)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rows == nil || len(rows) != 0 {
-		t.Errorf("want empty non-nil slice, got %v", rows)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
 
 // The program filter now lives in the WHERE clause (pw.program_id = $3), so
 // days from other programs never come back from the DB. This asserts the

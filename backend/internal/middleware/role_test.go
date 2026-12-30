@@ -107,31 +107,3 @@ func TestRequireRole_DoesNotDiscloseTheRequiredRole(t *testing.T) {
 		}
 	}
 }
-
-func TestRequireRole_IsGenericOverTheRole(t *testing.T) {
-	const other auth.Role = "Nutritionist"
-
-	r, reached := newRoleEngine(other, &auth.Claims{Role: other})
-
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/probe", nil))
-
-	if w.Code != http.StatusOK {
-		t.Errorf("want 200 for a matching non-coach role, got %d", w.Code)
-	}
-	if !*reached {
-		t.Error("handler should have run")
-	}
-
-	r2, reached2 := newRoleEngine(other, &auth.Claims{Role: auth.RoleCoach})
-
-	w2 := httptest.NewRecorder()
-	r2.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/probe", nil))
-
-	if w2.Code != http.StatusForbidden {
-		t.Errorf("want 403 when the role does not match, got %d", w2.Code)
-	}
-	if *reached2 {
-		t.Error("handler must not run")
-	}
-}

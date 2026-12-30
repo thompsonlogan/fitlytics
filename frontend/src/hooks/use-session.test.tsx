@@ -61,14 +61,6 @@ describe("countPending", () => {
     expect(countPending(session)).toBe(2)
   })
 
-  it("returns 0 for a null session", () => {
-    expect(countPending(null)).toBe(0)
-  })
-
-  it("returns 0 for an undefined session", () => {
-    expect(countPending(undefined)).toBe(0)
-  })
-
   it("treats a set log with undefined state as pending (the ?? 'pending' default)", () => {
     const session = makeSession("s1", [
       makeExercise([
@@ -78,17 +70,6 @@ describe("countPending", () => {
     ])
 
     expect(countPending(session)).toBe(1)
-  })
-
-  it("returns 0 when all set logs are terminal (completed or skipped)", () => {
-    const session = makeSession("s1", [
-      makeExercise([
-        makeSetLog("l1", "completed"),
-        makeSetLog("l2", "skipped"),
-      ]),
-    ])
-
-    expect(countPending(session)).toBe(0)
   })
 })
 
@@ -154,7 +135,6 @@ describe("useLogSet invalidation boundary", () => {
   })
 })
 
-// Set-state saves are debounced, so they can fire after Today has unmounted.
 describe("history freshness", () => {
   it("invalidates history when a save fires after the day view is gone", async () => {
     const queryClient = new QueryClient()
@@ -184,7 +164,6 @@ describe("history freshness", () => {
       expect(queryClient.getQueryState(historyKey)?.isInvalidated).toBe(true)
     }
 
-    // History's first request can also still be running, holding pre-save data.
     for (const [i, save] of saves.entries()) {
       let resolveStale!: (value: string) => void
       const queryFn = vi

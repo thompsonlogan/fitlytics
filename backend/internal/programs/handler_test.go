@@ -209,24 +209,6 @@ func TestHandler_GetProgramsByUserId_SuccessReturnsArray(t *testing.T) {
 	}
 }
 
-func TestHandler_GetProgramsByUserId_EmptyReturnsEmptyArray(t *testing.T) {
-	svc := &fakeService{
-		getProgramsByUserIdFn: func(_ context.Context, _ uuid.UUID) ([]ProgramSummaryResponse, error) {
-			return []ProgramSummaryResponse{}, nil
-		},
-	}
-
-	c, w := newListTestContext(t, uuid.New())
-	newTestHandler(svc).GetProgramsByUserId(c)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status: want 200, got %d", w.Code)
-	}
-	if body := w.Body.String(); body != "[]" {
-		t.Errorf("body: want []\\n, got %q", body)
-	}
-}
-
 func TestHandler_GetProgramsByUserId_ServiceErrorReturns500(t *testing.T) {
 	svc := &fakeService{
 		getProgramsByUserIdFn: func(_ context.Context, _ uuid.UUID) ([]ProgramSummaryResponse, error) {

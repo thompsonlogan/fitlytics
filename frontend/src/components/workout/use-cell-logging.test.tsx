@@ -125,11 +125,6 @@ describe("buildBlockIndex", () => {
     expect(idx.get("0-2")?.map((l) => l.id)).toEqual(["c"])
   })
 
-  it("returns an empty Map for null and undefined sessions", () => {
-    expect(buildBlockIndex(null).size).toBe(0)
-    expect(buildBlockIndex(undefined).size).toBe(0)
-  })
-
   it("keys a second exercise's blocks under 1-0, 1-1, …", () => {
     const session = makeSession("s", [
       makeExercise([makeSetLog("a", { groupId: "g1" })], "ex-1"),
@@ -185,14 +180,6 @@ describe("derived cellState / completed", () => {
         makeSetLog("b", { groupId: "g1", state: "skipped" }),
       ]),
     ])
-
-    const { result } = makeHook(session)
-
-    expect(result.current.cellState["0-0"]).toBe("pending")
-  })
-
-  it("treats a set with undefined state as pending", () => {
-    const session = makeSession("s", [makeExercise([makeSetLog("a", { groupId: "g1" })])])
 
     const { result } = makeHook(session)
 

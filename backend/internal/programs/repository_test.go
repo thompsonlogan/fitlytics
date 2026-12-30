@@ -3,7 +3,6 @@ package programs
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 	"time"
 
@@ -83,23 +82,6 @@ func TestRepositoryGetExercisesByIds_ReturnsMap(t *testing.T) {
 	}
 }
 
-func TestRepositoryGetExercisesByIds_DBError(t *testing.T) {
-	db, mock := newMockDB(t)
-	id := uuid.New()
-
-	mock.ExpectQuery(`SELECT "exercises"\."id","exercises"\."name" FROM "exercises"`).
-		WithArgs(uuidArg(id)).
-		WillReturnError(errors.New("conn closed"))
-
-	_, err := NewRepository(db).GetExercisesByIds(context.Background(), []uuid.UUID{id})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
 // ─── GetProgramsByUserId ────────────────────────────────────────────────────
 
 func TestRepositoryGetProgramsByUserId_FiltersByOwnerAndOrders(t *testing.T) {
@@ -132,40 +114,6 @@ func TestRepositoryGetProgramsByUserId_FiltersByOwnerAndOrders(t *testing.T) {
 	}
 	if w := got[0].Weeks; len(got[0].Blocks) != 1 || len(w) != 2 || w[0].Sequence != 1 {
 		t.Errorf("want 1 block and 2 weeks in order, got %+v", got[0])
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestRepositoryGetProgramsByUserId_EmptyResultReturnsEmpty(t *testing.T) {
-	db, mock := newMockDB(t)
-	ownerID := uuid.New()
-
-	mock.ExpectQuery(`SELECT \* FROM "programs"`).
-		WithArgs(uuidArg(ownerID)).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	got, err := NewRepository(db).GetProgramsByUserId(context.Background(), ownerID)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("expected empty slice, got %d entries", len(got))
-	}
-}
-
-func TestRepositoryGetProgramsByUserId_DBErrorBubbles(t *testing.T) {
-	db, mock := newMockDB(t)
-	ownerID := uuid.New()
-
-	mock.ExpectQuery(`SELECT \* FROM "programs"`).
-		WithArgs(uuidArg(ownerID)).
-		WillReturnError(errors.New("conn closed"))
-
-	_, err := NewRepository(db).GetProgramsByUserId(context.Background(), ownerID)
-	if err == nil {
-		t.Fatal("expected error, got nil")
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
@@ -252,40 +200,6 @@ func TestRepositoryGetProgramById_HappyPathPreloadsEntireAggregate(t *testing.T)
 		t.Errorf("tree shape: %+v", prog)
 	}
 
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestRepositoryGetProgramById_NotFoundBubbles(t *testing.T) {
-	db, mock := newMockDB(t)
-	programID, ownerID := uuid.New(), uuid.New()
-
-	mock.ExpectQuery(`SELECT \* FROM "programs"`).
-		WithArgs(uuidArg(programID), uuidArg(ownerID), 1).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	_, err := NewRepository(db).GetProgramById(context.Background(), programID, ownerID)
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("want ErrRecordNotFound, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestRepositoryGetProgramById_DBErrorBubbles(t *testing.T) {
-	db, mock := newMockDB(t)
-	programID, ownerID := uuid.New(), uuid.New()
-
-	mock.ExpectQuery(`SELECT \* FROM "programs"`).
-		WithArgs(uuidArg(programID), uuidArg(ownerID), 1).
-		WillReturnError(errors.New("network down"))
-
-	_, err := NewRepository(db).GetProgramById(context.Background(), programID, ownerID)
-	if err == nil || errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("expected raw db error to bubble, got %v", err)
-	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
 	}

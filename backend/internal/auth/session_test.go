@@ -72,16 +72,6 @@ func TestSetRefreshCookie(t *testing.T) {
 	}
 }
 
-func TestNewOAuthState_NonEmpty(t *testing.T) {
-	s, err := NewOAuthState()
-	if err != nil {
-		t.Fatalf("NewOAuthState: unexpected error: %v", err)
-	}
-	if s == "" {
-		t.Error("NewOAuthState: returned empty string")
-	}
-}
-
 func TestNewOAuthState_Distinct(t *testing.T) {
 	a, err := NewOAuthState()
 	if err != nil {

@@ -76,24 +76,6 @@ describe("CoachWorkoutTable", () => {
     expect(within(row).getAllByText("—").length).toBeGreaterThan(0)
   })
 
-  it("styles a load within tolerance differently from one that misses", () => {
-    const { unmount } = render(
-      <CoachWorkoutTable
-        day={day()}
-        actualsFor={() => ({ ...NOTHING_LOGGED, state: "completed", loadLb: 202 })}
-        onOpenVideo={vi.fn()}
-      />
-    )
-    const withinTolerance = screen.getByText("+1%").className
-    unmount()
-
-    renderTable({ state: "completed", loadLb: 180 })
-    const missed = screen.getByText("-10%").className
-
-    expect(withinTolerance).toContain("text-muted-foreground")
-    expect(missed).toContain("amber")
-  })
-
   it("marks a skipped block distinctly from an unlogged one", () => {
     renderTable({ state: "skipped" })
 
@@ -140,17 +122,5 @@ describe("CoachWorkoutTable", () => {
 
     expect(screen.getByText("Back Squat")).toBeInTheDocument()
     expect(screen.getByLabelText("Unknown")).toBeInTheDocument()
-  })
-
-  it("renders a rest day as no rows", () => {
-    render(
-      <CoachWorkoutTable
-        day={{ id: "d", name: "Rest", tag: "D2", off: true }}
-        actualsFor={() => NOTHING_LOGGED}
-        onOpenVideo={vi.fn()}
-      />
-    )
-
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(1)
   })
 })

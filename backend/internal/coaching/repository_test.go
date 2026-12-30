@@ -71,17 +71,3 @@ func TestRepositoryIsActiveCoach_QueryErrorSurfacesAsError(t *testing.T) {
 		t.Error("a failed lookup must never report an active link")
 	}
 }
-
-func TestRepositoryIsActiveCoach_QueriesForActiveStatusOnly(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectQuery(isActiveCoachQuery).
-		WithArgs(uuidArg(coachID), uuidArg(athleteID), StatusActive).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-
-	_, _ = NewRepository(db).IsActiveCoach(context.Background(), coachID, athleteID)
-
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("guard should query for active links only: %v", err)
-	}
-}

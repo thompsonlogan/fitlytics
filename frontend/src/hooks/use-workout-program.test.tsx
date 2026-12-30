@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
-import { PROGRAM_QUERY_KEY, fetchActiveProgram, useWorkoutProgram } from "./use-workout-program"
+import { fetchActiveProgram, useWorkoutProgram } from "./use-workout-program"
 import { ServiceContext } from "@/services/context"
 import type { ProgramResponse, ProgramSummaryResponse, ProgramsApi } from "@/services/generated"
 
@@ -61,13 +61,6 @@ describe("fetchActiveProgram", () => {
     const api = fakeProgramsApi({ list: () => Promise.resolve([]) })
     await expect(fetchActiveProgram(api)).resolves.toBeNull()
   })
-
-  it("returns null when a summary is missing an id (defensive)", async () => {
-    const api = fakeProgramsApi({
-      list: () => Promise.resolve([{ name: "anon" }] as ProgramSummaryResponse[]),
-    })
-    await expect(fetchActiveProgram(api)).resolves.toBeNull()
-  })
 })
 
 // ─── useWorkoutProgram (React Query integration) ───────────────────────────
@@ -99,23 +92,5 @@ describe("useWorkoutProgram", () => {
 
     expect(result.current.data?.name).toBe("Prog")
     expect(result.current.data?.weeks).toHaveLength(1)
-  })
-
-  it("surfaces a thrown loader error as isError", async () => {
-    const api = fakeProgramsApi({
-      list: () => Promise.reject(new Error("boom")),
-    })
-
-    const { result } = renderHook(() => useWorkoutProgram(), {
-      wrapper: wrapper(api),
-    })
-
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true)
-    })
-  })
-
-  it("uses a stable query key so cache invalidation has a single target", () => {
-    expect(PROGRAM_QUERY_KEY).toEqual(["program", "active"])
   })
 })

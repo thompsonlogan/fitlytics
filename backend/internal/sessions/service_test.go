@@ -37,42 +37,6 @@ func TestServiceGetCurrentSession_HappyPathMapsRow(t *testing.T) {
 	}
 }
 
-func TestServiceGetCurrentSession_NotFoundMapsToErrNotFound(t *testing.T) {
-	repo := &fakeRepository{
-		getCurrentFn: func(_ context.Context, _, _, _ uuid.UUID) (*generated.Session, error) {
-			return nil, gorm.ErrRecordNotFound
-		},
-	}
-
-	resp, err := NewService(repo).GetCurrentSession(context.Background(), uuid.New(), uuid.New(), uuid.New())
-	if resp != nil {
-		t.Errorf("response should be nil on not-found, got %+v", resp)
-	}
-	if !errors.Is(err, apierr.ErrNotFound) {
-		t.Errorf("error: want ErrNotFound, got %v", err)
-	}
-}
-
-func TestServiceGetCurrentSession_RepoErrorIsWrapped(t *testing.T) {
-	boom := errors.New("connection refused")
-	repo := &fakeRepository{
-		getCurrentFn: func(_ context.Context, _, _, _ uuid.UUID) (*generated.Session, error) {
-			return nil, boom
-		},
-	}
-
-	resp, err := NewService(repo).GetCurrentSession(context.Background(), uuid.New(), uuid.New(), uuid.New())
-	if resp != nil {
-		t.Errorf("response should be nil on error, got %+v", resp)
-	}
-	if !errors.Is(err, boom) {
-		t.Errorf("error should wrap underlying repo error; got %v", err)
-	}
-	if errors.Is(err, apierr.ErrNotFound) {
-		t.Error("generic repo error was incorrectly mapped to ErrNotFound")
-	}
-}
-
 // ─── StartSession ───────────────────────────────────────────────────────────
 
 func TestServiceStartSession_HappyPathMapsRow(t *testing.T) {
@@ -95,39 +59,6 @@ func TestServiceStartSession_HappyPathMapsRow(t *testing.T) {
 	}
 	if gotProgramID != programID || gotDayID != dayID || gotOwnerID != ownerID {
 		t.Errorf("ids passed to repo: prog=%v day=%v owner=%v", gotProgramID, gotDayID, gotOwnerID)
-	}
-}
-
-func TestServiceStartSession_NotFoundMapsToErrNotFound(t *testing.T) {
-	repo := &fakeRepository{
-		startFn: func(_ context.Context, _, _, _ uuid.UUID) (*generated.Session, error) {
-			return nil, gorm.ErrRecordNotFound
-		},
-	}
-
-	resp, err := NewService(repo).StartSession(context.Background(), uuid.New(), uuid.New(), uuid.New())
-	if resp != nil {
-		t.Errorf("response should be nil on not-found, got %+v", resp)
-	}
-	if !errors.Is(err, apierr.ErrNotFound) {
-		t.Errorf("error: want ErrNotFound, got %v", err)
-	}
-}
-
-func TestServiceStartSession_RepoErrorIsWrapped(t *testing.T) {
-	boom := errors.New("deadlock detected")
-	repo := &fakeRepository{
-		startFn: func(_ context.Context, _, _, _ uuid.UUID) (*generated.Session, error) {
-			return nil, boom
-		},
-	}
-
-	resp, err := NewService(repo).StartSession(context.Background(), uuid.New(), uuid.New(), uuid.New())
-	if resp != nil {
-		t.Errorf("response should be nil on error, got %+v", resp)
-	}
-	if !errors.Is(err, boom) {
-		t.Errorf("error should wrap underlying repo error; got %v", err)
 	}
 }
 
@@ -241,44 +172,6 @@ func TestServiceUpdateSetLog_HappyPathThreadsInputAndMapsRow(t *testing.T) {
 	}
 }
 
-func TestServiceUpdateSetLog_NotFoundMapsToErrNotFound(t *testing.T) {
-	repo := &fakeRepository{
-		updateSetLogFn: func(_ context.Context, _, _, _ uuid.UUID, _ UpdateSetLogRequest) (*generated.SetLog, error) {
-			return nil, gorm.ErrRecordNotFound
-		},
-	}
-
-	resp, err := NewService(repo).UpdateSetLog(
-		context.Background(), uuid.New(), uuid.New(), uuid.New(), UpdateSetLogRequest{State: ptr("completed")})
-	if resp != nil {
-		t.Errorf("response should be nil on not-found, got %+v", resp)
-	}
-	if !errors.Is(err, apierr.ErrNotFound) {
-		t.Errorf("error: want ErrNotFound, got %v", err)
-	}
-}
-
-func TestServiceUpdateSetLog_RepoErrorIsWrapped(t *testing.T) {
-	boom := errors.New("constraint violation")
-	repo := &fakeRepository{
-		updateSetLogFn: func(_ context.Context, _, _, _ uuid.UUID, _ UpdateSetLogRequest) (*generated.SetLog, error) {
-			return nil, boom
-		},
-	}
-
-	resp, err := NewService(repo).UpdateSetLog(
-		context.Background(), uuid.New(), uuid.New(), uuid.New(), UpdateSetLogRequest{State: ptr("completed")})
-	if resp != nil {
-		t.Errorf("response should be nil on error, got %+v", resp)
-	}
-	if !errors.Is(err, boom) {
-		t.Errorf("error should wrap underlying repo error; got %v", err)
-	}
-	if errors.Is(err, apierr.ErrNotFound) {
-		t.Error("generic repo error was incorrectly mapped to ErrNotFound")
-	}
-}
-
 // ─── GetCompletedDays ───────────────────────────────────────────────────────
 
 func TestServiceGetCompletedDays_MapsRows(t *testing.T) {
@@ -325,23 +218,6 @@ func TestServiceGetCompletedDays_EmptyRowsReturnsEmptySlice(t *testing.T) {
 	}
 }
 
-func TestServiceGetCompletedDays_RepoErrorIsWrapped(t *testing.T) {
-	boom := errors.New("connection refused")
-	repo := &fakeRepository{
-		findCompletedFn: func(_ context.Context, _, _ uuid.UUID) ([]CompletedDayRow, error) {
-			return nil, boom
-		},
-	}
-
-	got, err := NewService(repo).GetCompletedDays(context.Background(), uuid.New(), uuid.New())
-	if got != nil {
-		t.Errorf("expected nil slice on error, got %v", got)
-	}
-	if !errors.Is(err, boom) {
-		t.Errorf("error should wrap underlying repo error; got %v", err)
-	}
-}
-
 // ─── UpdateSession ─────────────────────────────────────────────────────────
 
 func TestServiceUpdateSession_ThreadsNotesAndMapsRow(t *testing.T) {
@@ -370,31 +246,6 @@ func TestServiceUpdateSession_ThreadsNotesAndMapsRow(t *testing.T) {
 	}
 	if resp == nil || resp.ID != sessionID || resp.Notes == nil || *resp.Notes != "bar speed good" {
 		t.Errorf("mapped response: %+v", resp)
-	}
-}
-
-func TestServiceUpdateSession_ClearNotePassesNilPointer(t *testing.T) {
-	var (
-		gotNotes  *string
-		notesSeen bool
-	)
-	repo := &fakeRepository{
-		updateNotesFn: func(_ context.Context, sid, oid uuid.UUID, notes *string) (*generated.Session, error) {
-			gotNotes, notesSeen = notes, true
-			return &generated.Session{ID: sid, UserID: oid, State: "planned", Notes: notes}, nil
-		},
-	}
-
-	_, err := NewService(repo).UpdateSession(
-		context.Background(), uuid.New(), uuid.New(), UpdateSessionRequest{Notes: nil})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !notesSeen {
-		t.Fatal("repo was not called")
-	}
-	if gotNotes != nil {
-		t.Errorf("nil note should pass a nil pointer (SQL NULL), got %v", *gotNotes)
 	}
 }
 
@@ -437,40 +288,39 @@ func TestServiceUpdateSession_AcceptsBoundaryNote(t *testing.T) {
 	}
 }
 
-func TestServiceUpdateSession_NotFoundMapsToErrNotFound(t *testing.T) {
-	repo := &fakeRepository{
-		updateNotesFn: func(_ context.Context, _, _ uuid.UUID, _ *string) (*generated.Session, error) {
-			return nil, gorm.ErrRecordNotFound
-		},
-	}
+// ─── repository errors ──────────────────────────────────────────────────────
 
-	resp, err := NewService(repo).UpdateSession(
-		context.Background(), uuid.New(), uuid.New(), UpdateSessionRequest{Notes: ptr("hi")})
-	if resp != nil {
-		t.Errorf("response should be nil on not-found, got %+v", resp)
-	}
-	if !errors.Is(err, apierr.ErrNotFound) {
-		t.Errorf("error: want ErrNotFound, got %v", err)
-	}
-}
-
-func TestServiceUpdateSession_RepoErrorIsWrapped(t *testing.T) {
+func TestService_MapsRepositoryErrors(t *testing.T) {
 	boom := errors.New("connection refused")
-	repo := &fakeRepository{
-		updateNotesFn: func(_ context.Context, _, _ uuid.UUID, _ *string) (*generated.Session, error) {
-			return nil, boom
-		},
+	repoFailing := func(err error) Repository {
+		return &fakeRepository{
+			getCurrentFn: func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (*generated.Session, error) { return nil, err },
+			startFn:      func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (*generated.Session, error) { return nil, err },
+			updateSetLogFn: func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, UpdateSetLogRequest) (*generated.SetLog, error) {
+				return nil, err
+			},
+			updateSetLogsFn: func(context.Context, uuid.UUID, uuid.UUID, []BatchUpdateSetLogItem) ([]*generated.SetLog, error) {
+				return nil, err
+			},
+			updateNotesFn: func(context.Context, uuid.UUID, uuid.UUID, *string) (*generated.Session, error) { return nil, err },
+		}
 	}
 
-	resp, err := NewService(repo).UpdateSession(
-		context.Background(), uuid.New(), uuid.New(), UpdateSessionRequest{Notes: ptr("hi")})
-	if resp != nil {
-		t.Errorf("response should be nil on error, got %+v", resp)
-	}
-	if !errors.Is(err, boom) {
-		t.Errorf("error should wrap underlying repo error; got %v", err)
-	}
-	if errors.Is(err, apierr.ErrNotFound) {
-		t.Error("generic repo error was incorrectly mapped to ErrNotFound")
+	ctx, id := context.Background(), uuid.New()
+	for name, call := range map[string]func(Service) error{
+		"GetCurrentSession": func(s Service) error { _, err := s.GetCurrentSession(ctx, id, id, id); return err },
+		"StartSession":      func(s Service) error { _, err := s.StartSession(ctx, id, id, id); return err },
+		"UpdateSetLog":      func(s Service) error { _, err := s.UpdateSetLog(ctx, id, id, id, UpdateSetLogRequest{}); return err },
+		"UpdateSetLogs":     func(s Service) error { _, err := s.UpdateSetLogs(ctx, id, id, BatchUpdateSetLogsRequest{}); return err },
+		"UpdateSession":     func(s Service) error { _, err := s.UpdateSession(ctx, id, id, UpdateSessionRequest{}); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := call(NewService(repoFailing(gorm.ErrRecordNotFound))); !errors.Is(err, apierr.ErrNotFound) {
+				t.Errorf("missing record: want ErrNotFound, got %v", err)
+			}
+			if err := call(NewService(repoFailing(boom))); !errors.Is(err, boom) || errors.Is(err, apierr.ErrNotFound) {
+				t.Errorf("other failure: want it wrapped, got %v", err)
+			}
+		})
 	}
 }

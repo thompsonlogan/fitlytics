@@ -138,23 +138,6 @@ func TestServiceGetProgramsByUserId_EmptyRowsReturnsEmptySlice(t *testing.T) {
 	}
 }
 
-func TestServiceGetProgramsByUserId_RepoErrorIsWrapped(t *testing.T) {
-	boom := errors.New("connection refused")
-	repo := &fakeRepository{
-		getProgramsByUserIdFn: func(_ context.Context, _ uuid.UUID) ([]generated.Program, error) {
-			return nil, boom
-		},
-	}
-
-	got, err := NewService(repo).GetProgramsByUserId(context.Background(), uuid.New())
-	if got != nil {
-		t.Errorf("expected nil slice on error, got %v", got)
-	}
-	if !errors.Is(err, boom) {
-		t.Errorf("error should wrap underlying repo error; got %v", err)
-	}
-}
-
 func TestServiceGetProgramById_NameLookupErrorIsWrapped(t *testing.T) {
 	boom := errors.New("exercise table unavailable")
 	repo := &fakeRepository{

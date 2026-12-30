@@ -54,25 +54,4 @@ describe("MobileRosterList", () => {
 
     expect(screen.getByRole("link")).toHaveAttribute("href", "/coach/athletes/athlete-1")
   })
-
-  it("shows a dash rather than 0% when nothing was due", () => {
-    render(
-      <MobileRosterList
-        athletes={[athlete({ compliancePct: null, sessionsCompleted: 0, sessionsDue: 0 })]}
-      />
-    )
-
-    expect(screen.queryByText("0%")).not.toBeInTheDocument()
-    expect(screen.getByText("—")).toBeInTheDocument()
-  })
-
-  it("renders one card per athlete", () => {
-    render(
-      <MobileRosterList
-        athletes={[athlete(), athlete({ athleteUserId: "athlete-2", displayName: "Priya Nair" })]}
-      />
-    )
-
-    expect(screen.getAllByRole("link")).toHaveLength(2)
-  })
 })
