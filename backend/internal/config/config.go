@@ -13,7 +13,7 @@ import (
 
 type Config struct {
 	Env         string
-	HTTPHost    string // empty = all interfaces
+	HTTPHost    string
 	HTTPPort    string
 	DatabaseURL string
 	LogLevel    string
@@ -157,7 +157,6 @@ func Load() (Config, error) {
 		problems = append(problems, invalid...)
 		return Config{}, fmt.Errorf("invalid config: %s", strings.Join(problems, "; "))
 	}
-	// Loopback in dev avoids a Windows Firewall prompt on every rebuild.
 	if c.HTTPHost == "" && !c.IsProduction() {
 		c.HTTPHost = "127.0.0.1"
 	}
