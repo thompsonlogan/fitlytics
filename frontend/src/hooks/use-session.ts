@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { dayCompletionsQueryKey } from "@/hooks/use-day-completions"
+import { refreshHistory } from "@/hooks/use-history"
 import { isResponseErrorWithStatus } from "@/services/api-error"
 import { useServices } from "@/services/context"
 import {
@@ -43,9 +44,6 @@ export function useCurrentSession(programId: string | undefined, programDayId: s
         throw err
       }
     },
-    // Session shape is mostly stable for the lifetime of a workout — match the
-    // 5-minute stale window of useWorkoutProgram so the two don't fight.
-    staleTime: 5 * 60 * 1000,
   })
 }
 
@@ -163,6 +161,7 @@ export function useLogSet(programId: string | undefined, programDayId: string | 
       })
     },
     onSuccess: (updated, vars) => {
+      refreshHistory(queryClient)
       if (!programId || !programDayId) return
 
       // Snapshot the cached session BEFORE applying the update so we can
@@ -243,6 +242,7 @@ export function useLogSetBatch(
       })
     },
     onSuccess: (updatedLogs, vars) => {
+      refreshHistory(queryClient)
       if (!programId || !programDayId) return
 
       const cacheKey = sessionQueryKey(programId, programDayId)

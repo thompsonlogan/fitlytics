@@ -52,6 +52,5 @@ export function useCoachRoster() {
       const rows = await coachApi.apiCoachAthletesGet()
       return rows.map(toRosterAthlete)
     },
-    staleTime: 5 * 60 * 1000,
   })
 }

@@ -28,11 +28,11 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.GET("/programs/:id", h.programRead, h.GetProgramById)
 }
 
-// GetProgramsByUserId returns the bare program rows owned by the authenticated user, ordered
+// GetProgramsByUserId returns the program summaries owned by the authenticated user, ordered
 // by created_at ASC.
 //
 // @Summary      List the caller's programs
-// @Description  Returns the lightweight program summaries (id, name, description, timestamps) for the authenticated user, ordered by created_at ASC.
+// @Description  Returns the lightweight program summaries (id, name, description, start date, block week ranges, timestamps) for the authenticated user, ordered by created_at ASC.
 // @Tags         Programs
 // @Produce      json
 // @Success      200  {array}   ProgramSummaryResponse

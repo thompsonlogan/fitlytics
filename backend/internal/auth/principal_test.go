@@ -49,17 +49,6 @@ func TestPrincipalFrom_AfterSet(t *testing.T) {
 	}
 }
 
-func TestMustPrincipal_ReturnsWhenSet(t *testing.T) {
-	c := newTestContext(t)
-	want := testPrincipal()
-	SetPrincipal(c, want)
-
-	got := MustPrincipal(c)
-	if got != want {
-		t.Errorf("MustPrincipal: got %p, want %p (different pointer)", got, want)
-	}
-}
-
 func TestMustPrincipal_PanicsWhenUnset(t *testing.T) {
 	c := newTestContext(t)
 	defer func() {

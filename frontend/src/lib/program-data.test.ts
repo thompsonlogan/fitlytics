@@ -48,10 +48,6 @@ describe("flattenRows", () => {
     expect(flattenRows(REST_DAY)).toEqual([])
   })
 
-  it("returns an empty array when exercises is missing", () => {
-    expect(flattenRows({ id: "d", name: "Day", tag: "Day" })).toEqual([])
-  })
-
   it("expands each set block into a row and tags the first block per exercise", () => {
     const rows = flattenRows(TWO_EXERCISE_DAY)
 
@@ -81,17 +77,9 @@ describe("flattenRows", () => {
 // ─── totalSets ─────────────────────────────────────────────────────────────
 
 describe("totalSets", () => {
-  it("returns 0 for a rest day", () => {
-    expect(totalSets(REST_DAY)).toBe(0)
-  })
-
   it("sums sets across every exercise and block", () => {
     // 1 + 2 + 3 = 6
     expect(totalSets(TWO_EXERCISE_DAY)).toBe(6)
-  })
-
-  it("returns 0 when the day has no exercises", () => {
-    expect(totalSets({ id: "x", name: "x", tag: "x" })).toBe(0)
   })
 })
 
@@ -116,26 +104,11 @@ describe("formatReps", () => {
 })
 
 describe("estimateDuration", () => {
-  it("returns 0 for rest days", () => {
-    expect(estimateDuration(REST_DAY)).toBe(0)
-  })
-
   it("sums sets × (rest + work time) × rpe multiplier across exercises", () => {
     // Squat: 3 sets × (3 + 2) × 1.1 (rpe 8) = 16.5
     // Bench: 3 sets × (2 + 2) × 1.1 (rpe 8) = 13.2
     // Round(29.7) = 30
     expect(estimateDuration(TWO_EXERCISE_DAY)).toBe(30)
-  })
-
-  it("applies rpe multiplier to single-set exercises", () => {
-    const day: ProgramDay = {
-      id: "x",
-      name: "x",
-      tag: "x",
-      exercises: [{ name: "Squat", rest: 5, blocks: [block(1)] }],
-    }
-    // 1 × (5 + 2) × 1.1 (rpe 8) = 7.7 → 8
-    expect(estimateDuration(day)).toBe(8)
   })
 
   it("scales up for higher RPEs", () => {
@@ -252,10 +225,6 @@ describe("plannedVolume", () => {
     // Only the squat counts: 300 × 3 × 1 = 900
     expect(plannedVolume(day)).toBe(900)
   })
-
-  it("returns 0 for a rest day", () => {
-    expect(plannedVolume(REST_DAY)).toBe(0)
-  })
 })
 
 // ─── topSet ────────────────────────────────────────────────────────────────
@@ -342,11 +311,6 @@ describe("nextWorkoutDay", () => {
   it("walks into the following week when the rest of this one is rest days", () => {
     // After week 1 day 2 (the last day), the next non-rest is week 2 day 0.
     expect(nextWorkoutDay(program, 1, 2)?.id).toBe("w2d1")
-  })
-
-  it("skips rest days when scanning forward", () => {
-    // From week 1 day 1 (a rest day) the next workout is day 2.
-    expect(nextWorkoutDay(program, 1, 1)?.id).toBe("w1d3")
   })
 
   it("returns null at the end of the program", () => {

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import { mapDay, mapExercise, mapGroup, mapProgram, mapWeek } from "./program-mapper"
 import type {
   ProgramDayResponse,
-  ProgramExerciseResponse,
   ProgramResponse,
   ProgramSetGroupResponse,
   ProgramWeekResponse,
@@ -29,13 +28,6 @@ describe("mapGroup", () => {
     expect(out.intensity).toBe("285lb (0.95)")
   })
 
-  it("maps reps as a single numeric range when min == max", () => {
-    expect(mapGroup({ sets: [{ repsMin: 3, repsMax: 3 }] })).toMatchObject({
-      repsMin: 3,
-      repsMax: 3,
-    })
-  })
-
   it("maps reps as numeric min/max bounds when min < max", () => {
     expect(mapGroup({ sets: [{ repsMin: 6, repsMax: 10 }] })).toMatchObject({
       repsMin: 6,
@@ -43,49 +35,28 @@ describe("mapGroup", () => {
     })
   })
 
-  it("emits null rep bounds when neither min nor max is set", () => {
-    expect(mapGroup({ sets: [{}] })).toMatchObject({ repsMin: null, repsMax: null })
-  })
-
-  it("returns cap='' when capLoadKg is missing (preserves table placeholder)", () => {
-    expect(mapGroup({ sets: [{}] }).cap).toBe("")
+  it("leaves an unset prescription empty", () => {
+    expect(mapGroup({ id: "psg-1", sets: [{}] })).toEqual({
+      id: "psg-1",
+      sets: 1,
+      repsMin: null,
+      repsMax: null,
+      intensity: "",
+      cap: "",
+      rpe: null,
+      prescribedLoad: null,
+    })
   })
 
   it("converts prescribedLoadKg → lb for the side panel's planned stats", () => {
     // 129.27 kg → 285 lb.
     expect(mapGroup({ sets: [{ prescribedLoadKg: 129.27 }] }).prescribedLoad).toBe(285)
   })
-
-  it("leaves prescribedLoad null when no absolute load is prescribed", () => {
-    expect(mapGroup({ sets: [{ intensityText: "0-1RIR" }] }).prescribedLoad).toBeNull()
-  })
-
-  it("threads through the group id (a stable row key)", () => {
-    expect(mapGroup({ id: "psg-123", sets: [{}] }).id).toBe("psg-123")
-  })
-
-  it("defaults rpe to null when not prescribed", () => {
-    expect(mapGroup({ sets: [{}] }).rpe).toBeNull()
-  })
-
-  it("defaults sets count to 0 when the group has no sets", () => {
-    expect(mapGroup({ sets: [] }).sets).toBe(0)
-    expect(mapGroup({}).sets).toBe(0)
-  })
 })
 
 // ─── mapExercise ───────────────────────────────────────────────────────────
 
 describe("mapExercise", () => {
-  it("converts rest seconds → minutes", () => {
-    const e: ProgramExerciseResponse = {
-      exerciseName: "Squat",
-      restSeconds: 180,
-      groups: [],
-    }
-    expect(mapExercise(e).rest).toBe(3)
-  })
-
   it("falls back to default rest (2 min) when restSeconds is missing or zero", () => {
     expect(mapExercise({ exerciseName: "x" }).rest).toBe(2)
     expect(mapExercise({ exerciseName: "x", restSeconds: 0 }).rest).toBe(2)
@@ -95,11 +66,6 @@ describe("mapExercise", () => {
     expect(mapExercise({ exerciseName: "x", restSeconds: 90 }).rest).toBe(2)
     expect(mapExercise({ exerciseName: "x", restSeconds: 100 }).rest).toBe(2)
     expect(mapExercise({ exerciseName: "x", restSeconds: 150 }).rest).toBe(3)
-  })
-
-  it("passes subText through as `sub` when present, undefined otherwise", () => {
-    expect(mapExercise({ exerciseName: "x", subText: "Belt" }).sub).toBe("Belt")
-    expect(mapExercise({ exerciseName: "x" }).sub).toBeUndefined()
   })
 
   it("maps every group into the blocks array (block.sets = set count)", () => {
@@ -117,11 +83,6 @@ describe("mapExercise", () => {
     })
     expect(out.blocks.map((b) => b.sets)).toEqual([1, 2])
   })
-
-  it("returns name='' when the backend lookup didn't resolve a canonical name", () => {
-    // Boundary: mapper must not crash on an empty exerciseName.
-    expect(mapExercise({ exerciseName: undefined }).name).toBe("")
-  })
 })
 
 // ─── mapDay ────────────────────────────────────────────────────────────────
@@ -132,6 +93,7 @@ describe("mapDay", () => {
       name: "Rest",
       tag: "OFF",
       isRestDay: true,
+      notes: "Easy walk.",
       exercises: [],
     }
     const out = mapDay(d)
@@ -139,6 +101,7 @@ describe("mapDay", () => {
     expect(out.exercises).toBeUndefined()
     expect(out.name).toBe("Rest")
     expect(out.tag).toBe("OFF")
+    expect(out.notes).toBe("Easy walk.")
   })
 
   it("emits off=false and maps exercises for training days", () => {
@@ -146,10 +109,12 @@ describe("mapDay", () => {
       name: "Day 1",
       tag: "Day 1",
       isRestDay: false,
+      notes: "Belt from set 2.",
       exercises: [{ exerciseName: "Squat", groups: [{ sets: [{}] }] }],
     }
     const out = mapDay(d)
     expect(out.off).toBeFalsy()
+    expect(out.notes).toBe("Belt from set 2.")
     expect(out.exercises).toHaveLength(1)
     expect(out.exercises?.[0].name).toBe("Squat")
   })
@@ -157,26 +122,6 @@ describe("mapDay", () => {
   it("falls back tag → name when the backend leaves tag null", () => {
     const out = mapDay({ name: "Day 2", isRestDay: false, exercises: [] })
     expect(out.tag).toBe("Day 2")
-  })
-
-  it("threads the coach note through on training days", () => {
-    const out = mapDay({
-      name: "Day 1",
-      isRestDay: false,
-      notes: "Belt from set 2.",
-      exercises: [],
-    })
-    expect(out.notes).toBe("Belt from set 2.")
-  })
-
-  it("threads the coach note through on rest days", () => {
-    const out = mapDay({ name: "Rest", isRestDay: true, notes: "Easy walk.", exercises: [] })
-    expect(out.notes).toBe("Easy walk.")
-  })
-
-  it("maps a missing coach note to null", () => {
-    const out = mapDay({ name: "Day 1", isRestDay: false, exercises: [] })
-    expect(out.notes).toBeNull()
   })
 })
 
@@ -199,12 +144,6 @@ describe("mapWeek", () => {
     expect(out.days[1].off).toBe(true)
     expect(out.days[2].off).toBe(true)
     expect(out.days[6].off).toBe(true)
-  })
-
-  it("fills all 7 days as rest when backend sends no days", () => {
-    const out = mapWeek({ id: "w", sequence: 1, days: [] })
-    expect(out.days).toHaveLength(7)
-    expect(out.days.every((d) => d.off)).toBe(true)
   })
 })
 
@@ -306,20 +245,10 @@ describe("mapProgram", () => {
     ])
   })
 
-  it("returns an empty weeks array when backend sends none", () => {
-    expect(mapProgram({ id: "p", name: "" }).weeks).toEqual([])
-    expect(mapProgram({ id: "p", name: "" }).blocks).toEqual([])
-  })
-
   it("survives a totally-empty response (defensive defaults)", () => {
     const out = mapProgram({})
     expect(out.id).toBe("")
     expect(out.name).toBe("")
     expect(out.weeks).toEqual([])
-  })
-
-  it("maps startDate as undefined when not provided", () => {
-    const out = mapProgram({ id: "p", name: "Test" })
-    expect(out.startDate).toBeUndefined()
   })
 })

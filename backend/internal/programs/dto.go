@@ -7,13 +7,19 @@ import (
 )
 
 type ProgramSummaryResponse struct {
-	ID          uuid.UUID `json:"id" example:"8d645f69-e0a2-4b07-a30b-0a20634e2abb"`
-	Name        string    `json:"name" example:"Logan PL — May/June 2026 Block"`
-	Description *string   `json:"description,omitempty"`
-	StartDate   *string   `json:"start_date,omitempty" example:"2026-05-04"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          uuid.UUID                   `json:"id" example:"8d645f69-e0a2-4b07-a30b-0a20634e2abb"`
+	Name        string                      `json:"name" example:"Logan PL — May/June 2026 Block"`
+	Description *string                     `json:"description,omitempty"`
+	StartDate   *string                     `json:"start_date,omitempty" example:"2026-05-04"`
+	CreatedAt   time.Time                   `json:"created_at"`
+	UpdatedAt   time.Time                   `json:"updated_at"`
+	Blocks      []ProgramBlockRangeResponse `json:"blocks"`
 } // @name ProgramSummaryResponse
+
+type ProgramBlockRangeResponse struct {
+	WeekStart int32 `json:"week_start" example:"1"`
+	WeekEnd   int32 `json:"week_end" example:"4"`
+} // @name ProgramBlockRangeResponse
 
 type ProgramResponse struct {
 	ID          uuid.UUID              `json:"id" example:"8d645f69-e0a2-4b07-a30b-0a20634e2abb"`

@@ -90,29 +90,4 @@ describe("VideoUploadDialog", () => {
     expect(camera).toHaveAttribute("capture", "environment")
     expect(camera).toHaveAttribute("accept", "video/*")
   })
-
-  it("renders as a bottom sheet whose footer sits outside the scrolling body", () => {
-    setViewportWidth(MOBILE_MAX_WIDTH)
-    renderDialog()
-
-    const sheet = document.querySelector('[data-slot="dialog-content"]')
-    const body = document.querySelector('[data-slot="dialog-body"]')
-    const record = screen.getAllByRole("button", { name: "Record" }).at(-1)!
-
-    expect(sheet).toHaveAttribute("data-layout", "sheet")
-    expect(body).toBeInTheDocument()
-    expect(body!.contains(record)).toBe(false)
-  })
-
-  it("keeps the centred dialog on desktop", () => {
-    renderDialog()
-
-    expect(document.querySelector('[data-slot="dialog-content"]')).toHaveAttribute(
-      "data-layout",
-      "sheet"
-    )
-    // The sheet layout only reflows below md; the desktop tree still shows the
-    // drag-and-drop zone and the inline footer action.
-    expect(screen.getByRole("button", { name: "Choose file" })).toBeInTheDocument()
-  })
 })

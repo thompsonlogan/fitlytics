@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/apierr"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 	"github.com/thompsonlogan/fitlytics/backend/internal/storage"
 )
@@ -102,7 +103,7 @@ func (s *service) CreateUpload(ctx context.Context, sessionID, setLogID, ownerID
 		ID:           uuid.New(),
 		SetLogID:     setLogID,
 		UserID:       ownerID,
-		Status:       "pending",
+		Status:       models.VideoPending,
 		StorageKey:   key,
 		ContentType:  &in.ContentType,
 		SizeBytes:    &in.SizeBytes,
@@ -212,7 +213,7 @@ func (s *service) ListForSession(ctx context.Context, sessionID, ownerID uuid.UU
 	out := make([]VideoResponse, 0, len(rows))
 	for _, row := range rows {
 		var playback *string
-		if row.Status == "ready" {
+		if row.Status == models.VideoReady {
 			playback = s.playbackURL(ctx, row.StorageKey)
 		}
 		out = append(out, mapVideo(row, playback))
@@ -247,7 +248,7 @@ func (s *service) UpdateNote(ctx context.Context, videoID, ownerID uuid.UUID, in
 	}
 
 	var playback *string
-	if updated.Status == "ready" {
+	if updated.Status == models.VideoReady {
 		playback = s.playbackURL(ctx, updated.StorageKey)
 	}
 	return ptr(mapVideo(*updated, playback)), nil

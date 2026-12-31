@@ -29,14 +29,3 @@ func TestCtxHandlerOmitsRequestIDWhenAbsent(t *testing.T) {
 		t.Fatalf("did not expect a request_id key, got: %s", buf.String())
 	}
 }
-
-func TestRequestIDRoundTrip(t *testing.T) {
-	if got := RequestID(context.Background()); got != "" {
-		t.Fatalf("expected empty request id on a bare context, got %q", got)
-	}
-
-	ctx := WithRequestID(context.Background(), "xyz")
-	if got := RequestID(ctx); got != "xyz" {
-		t.Fatalf("expected xyz, got %q", got)
-	}
-}

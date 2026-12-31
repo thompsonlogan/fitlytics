@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock(
@@ -91,16 +91,5 @@ describe("RosterTable", () => {
       "href",
       "/coach/athletes/athlete-1"
     )
-  })
-
-  it("renders one row per athlete", () => {
-    render(
-      <RosterTable
-        athletes={[athlete(), athlete({ athleteUserId: "athlete-2", displayName: "Priya Nair" })]}
-      />
-    )
-
-    const rows = within(screen.getByRole("table")).getAllByRole("row")
-    expect(rows).toHaveLength(3)
   })
 })

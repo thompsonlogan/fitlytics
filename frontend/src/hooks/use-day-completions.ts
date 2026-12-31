@@ -31,9 +31,5 @@ export function useDayCompletions(programId: string | undefined) {
       }
       return out
     },
-    // Completions only flip when the user finishes a workout; the page-level
-    // SubBar doesn't need this to be live-tickling. 5-minute stale matches
-    // the program + session windows.
-    staleTime: 5 * 60 * 1000,
   })
 }

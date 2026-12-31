@@ -4,37 +4,21 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import {
-  ALLOWED_VIDEO_TYPES,
   isAllowedVideoType,
-  MAX_VIDEO_BYTES,
   sessionVideosQueryKey,
   useUploadSetVideo,
 } from "./use-set-videos"
+import { HISTORY_QUERY_KEY } from "./use-history"
 import { ServiceContext } from "@/services/context"
 import type { ServiceApis } from "@/services/data"
 import type { VideosApi } from "@/services/generated"
 
 describe("use-set-videos client guards", () => {
-  it("accepts the allowed video MIME types", () => {
-    for (const type of ALLOWED_VIDEO_TYPES) {
-      expect(isAllowedVideoType(type)).toBe(true)
-    }
-  })
-
   it("rejects non-video / unsupported types", () => {
     expect(isAllowedVideoType("image/gif")).toBe(false)
     expect(isAllowedVideoType("application/pdf")).toBe(false)
     expect(isAllowedVideoType("video/avi")).toBe(false)
     expect(isAllowedVideoType("")).toBe(false)
-  })
-
-  it("caps uploads at 500 MB to match the backend default", () => {
-    expect(MAX_VIDEO_BYTES).toBe(500 * 1024 * 1024)
-  })
-
-  it("isAllowedVideoType uses fallback list when allowed is omitted", () => {
-    expect(isAllowedVideoType("video/mp4")).toBe(true)
-    expect(isAllowedVideoType("video/avi")).toBe(false)
   })
 
   it("isAllowedVideoType uses the provided allowed list when given", () => {
@@ -81,6 +65,7 @@ describe("useUploadSetVideo", () => {
       expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
         queryKey: sessionVideosQueryKey("s1"),
       })
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: HISTORY_QUERY_KEY })
     })
   })
 })

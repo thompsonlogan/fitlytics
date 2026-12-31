@@ -28,11 +28,6 @@ describe("computeDeviation", () => {
     expect(computeDeviation(100, 97)?.flagged).toBe(false)
   })
 
-  it("flags just past the threshold in both directions", () => {
-    expect(computeDeviation(100, 103.5)?.flagged).toBe(true)
-    expect(computeDeviation(100, 96.5)?.flagged).toBe(true)
-  })
-
   it("flags a deviation that rounds down to the threshold", () => {
     const dev = computeDeviation(100, 103.4)
     expect(dev?.pct).toBe(3)

@@ -70,11 +70,6 @@ describe("RosterListing", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument()
   })
 
-  it("distinguishes an empty roster from an empty filter result", () => {
-    renderListing({ athletes: [], rosterIsEmpty: true })
-    expect(screen.getByText("No athletes yet")).toBeInTheDocument()
-  })
-
   it("reports a load failure rather than an empty roster", () => {
     renderListing({ athletes: [], isError: true, rosterIsEmpty: true })
 

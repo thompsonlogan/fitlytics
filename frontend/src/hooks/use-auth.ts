@@ -43,7 +43,6 @@ export function useAuth() {
     queryKey: ME_KEY,
     queryFn: () => fetchMe(authApi),
     retry: false,
-    staleTime: 5 * 60 * 1000,
   })
 
   return {

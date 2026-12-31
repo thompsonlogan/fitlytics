@@ -10,14 +10,13 @@ import (
 	"gorm.io/gen/field"
 	"gorm.io/gorm"
 
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 	"github.com/thompsonlogan/fitlytics/backend/internal/query"
 	"github.com/thompsonlogan/fitlytics/backend/internal/repoauth"
 )
 
 var ErrQuotaExceeded = errors.New("video quota exceeded")
-
-const statusReady = "ready"
 
 type Repository interface {
 	GetSessionOwner(ctx context.Context, sessionID uuid.UUID) (uuid.UUID, error)
@@ -62,7 +61,7 @@ func (r *repository) MarkReviewed(ctx context.Context, videoID, reviewerID uuid.
 	v := r.q.SetVideo
 
 	res, err := v.WithContext(ctx).
-		Where(v.ID.Eq(videoID), v.Status.Eq(statusReady), v.ReviewedAt.IsNull()).
+		Where(v.ID.Eq(videoID), v.Status.Eq(models.VideoReady), v.ReviewedAt.IsNull()).
 		UpdateSimple(
 			v.ReviewedAt.Value(time.Now()),
 			v.ReviewedByUserID.Value(reviewerID),
@@ -104,13 +103,13 @@ func (r *repository) CreateUpload(ctx context.Context, ownerID uuid.UUID, row *g
 		}
 
 		total, err := sv.WithContext(ctx).
-			Where(sv.UserID.Eq(ownerID), sv.Status.Neq("failed")).
+			Where(sv.UserID.Eq(ownerID), sv.Status.Neq(models.VideoFailed)).
 			Count()
 		if err != nil {
 			return fmt.Errorf("count user videos: %w", err)
 		}
 		activeAfterReplacement := int(total)
-		if existing != nil && existing.Status != "failed" {
+		if existing != nil && existing.Status != models.VideoFailed {
 			activeAfterReplacement--
 		}
 		if activeAfterReplacement < 0 {
@@ -158,7 +157,7 @@ func (r *repository) GetOwned(ctx context.Context, videoID, ownerID uuid.UUID) (
 func (r *repository) MarkReady(ctx context.Context, videoID uuid.UUID, sizeBytes int64) (*generated.SetVideo, error) {
 	sv := r.q.SetVideo
 	if _, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).
-		UpdateSimple(sv.Status.Value("ready"), sv.SizeBytes.Value(sizeBytes)); err != nil {
+		UpdateSimple(sv.Status.Value(models.VideoReady), sv.SizeBytes.Value(sizeBytes)); err != nil {
 		return nil, fmt.Errorf("mark ready: %w", err)
 	}
 	return sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).First()
@@ -166,7 +165,7 @@ func (r *repository) MarkReady(ctx context.Context, videoID uuid.UUID, sizeBytes
 
 func (r *repository) MarkFailed(ctx context.Context, videoID uuid.UUID) error {
 	sv := r.q.SetVideo
-	_, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).UpdateSimple(sv.Status.Value("failed"))
+	_, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).UpdateSimple(sv.Status.Value(models.VideoFailed))
 	return err
 }
 

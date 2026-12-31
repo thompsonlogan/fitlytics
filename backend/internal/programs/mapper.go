@@ -17,7 +17,28 @@ func mapProgramSummaries(rows []generated.Program) []ProgramSummaryResponse {
 			StartDate:   timeutil.FormatDatePtr(p.StartDate),
 			CreatedAt:   p.CreatedAt,
 			UpdatedAt:   p.UpdatedAt,
+			Blocks:      mapBlockRanges(p),
 		})
+	}
+	return out
+}
+
+func mapBlockRanges(p generated.Program) []ProgramBlockRangeResponse {
+	out := make([]ProgramBlockRangeResponse, 0, len(p.Blocks))
+	for _, b := range p.Blocks {
+		var r ProgramBlockRangeResponse
+		for _, w := range p.Weeks {
+			if w.ProgramBlockID != b.ID {
+				continue
+			}
+			if r.WeekStart == 0 {
+				r.WeekStart = w.Sequence
+			}
+			r.WeekEnd = w.Sequence
+		}
+		if r.WeekStart > 0 {
+			out = append(out, r)
+		}
 	}
 	return out
 }

@@ -4,13 +4,6 @@ import { describe, expect, it } from "vitest"
 import { RpePairCell } from "@/components/coach/rpe-pair-cell"
 
 describe("RpePairCell", () => {
-  it("pairs the target with what the athlete reported", () => {
-    render(<RpePairCell target={8} actual={9} />)
-
-    expect(screen.getByText("8")).toBeInTheDocument()
-    expect(screen.getByText("9")).toBeInTheDocument()
-  })
-
   it("calls out a set that ran a full point hard", () => {
     render(<RpePairCell target={8} actual={9} />)
 

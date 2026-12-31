@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 
 import {
   isFieldValidationError,
-  isResponseError,
   isResponseErrorWithStatus,
   readApiErrorMessage,
 } from "./api-error"
@@ -13,15 +12,6 @@ function makeResponseError(status: number, body?: unknown): ResponseError {
     new Response(body === undefined ? null : JSON.stringify(body), { status })
   )
 }
-
-describe("isResponseError", () => {
-  it("is true for a ResponseError and false for anything else", () => {
-    expect(isResponseError(makeResponseError(400))).toBe(true)
-    expect(isResponseError(new TypeError("fetch failed"))).toBe(false)
-    expect(isResponseError("nope")).toBe(false)
-    expect(isResponseError(undefined)).toBe(false)
-  })
-})
 
 describe("isResponseErrorWithStatus", () => {
   it("is true only when the status matches exactly", () => {

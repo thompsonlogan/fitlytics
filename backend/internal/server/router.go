@@ -14,7 +14,9 @@ import (
 	"github.com/thompsonlogan/fitlytics/backend/internal/auth"
 	"github.com/thompsonlogan/fitlytics/backend/internal/coaching"
 	"github.com/thompsonlogan/fitlytics/backend/internal/handlers"
+	"github.com/thompsonlogan/fitlytics/backend/internal/history"
 	"github.com/thompsonlogan/fitlytics/backend/internal/middleware"
+	"github.com/thompsonlogan/fitlytics/backend/internal/muscles"
 	"github.com/thompsonlogan/fitlytics/backend/internal/programs"
 	"github.com/thompsonlogan/fitlytics/backend/internal/sessions"
 	"github.com/thompsonlogan/fitlytics/backend/internal/storage"
@@ -79,6 +81,14 @@ func NewRouter(deps Dependencies, isProduction bool) *gin.Engine {
 	sessionsService := sessions.NewService(sessionsRepo)
 	sessionsHandler := sessions.NewHandler(sessionsService, programRead, deps.Log)
 
+	historyRepo := history.NewRepository(deps.DB)
+	historyService := history.NewService(historyRepo)
+	historyHandler := history.NewHandler(historyService, deps.Log)
+
+	musclesRepo := muscles.NewRepository(deps.DB)
+	musclesService := muscles.NewService(musclesRepo)
+	musclesHandler := muscles.NewHandler(musclesService, deps.Log)
+
 	videosRepo := videos.NewRepository(deps.DB)
 	videosService := videos.NewService(videosRepo, deps.VideoStore, deps.VideoLimits, deps.Log)
 
@@ -103,6 +113,8 @@ func NewRouter(deps Dependencies, isProduction bool) *gin.Engine {
 		api.GET("/me", handlers.Me())
 		programsHandler.Register(api)
 		sessionsHandler.Register(api)
+		historyHandler.Register(api)
+		musclesHandler.Register(api)
 		videosHandler.Register(api)
 		coachingHandler.RegisterShared(api)
 	}

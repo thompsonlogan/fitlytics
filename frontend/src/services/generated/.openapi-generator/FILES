@@ -1,7 +1,9 @@
 apis/AuthApi.ts
 apis/CoachApi.ts
 apis/CoachingApi.ts
+apis/HistoryApi.ts
 apis/ProgramsApi.ts
+apis/ReferenceApi.ts
 apis/SessionsApi.ts
 apis/VideosApi.ts
 apis/index.ts
@@ -15,8 +17,14 @@ models/CompletedDayResponse.ts
 models/CreateCoachNoteRequest.ts
 models/CreateVideoUploadRequest.ts
 models/CreateVideoUploadResponse.ts
+models/HistoryEntry.ts
+models/HistoryPage.ts
+models/HistoryVideo.ts
 models/MeResponse.ts
+models/Muscle.ts
+models/MuscleList.ts
 models/ProblemDetails.ts
+models/ProgramBlockRangeResponse.ts
 models/ProgramBlockResponse.ts
 models/ProgramDayResponse.ts
 models/ProgramExerciseResponse.ts

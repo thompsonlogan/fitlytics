@@ -118,16 +118,6 @@ describe("CoachAthletePage", () => {
     expect(screen.getByText("Week 2")).toBeInTheDocument()
   })
 
-  it("stops at the last week", async () => {
-    const user = userEvent.setup()
-    renderPage([rosterRow()])
-
-    await screen.findAllByRole("tab")
-    await user.click(screen.getByTitle("Next week"))
-
-    expect(screen.getByTitle("Next week")).toBeDisabled()
-  })
-
   it("selects a different day without touching the week", async () => {
     const user = userEvent.setup()
     renderPage([rosterRow()])

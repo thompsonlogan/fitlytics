@@ -15,6 +15,7 @@ import (
 	"gorm.io/gen/field"
 	"gorm.io/gorm"
 
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 	"github.com/thompsonlogan/fitlytics/backend/internal/query"
 	"github.com/thompsonlogan/fitlytics/backend/internal/repoauth"
@@ -175,7 +176,7 @@ func (r *repository) StartSessionForDay(ctx context.Context, programID, programD
 			ProgramDayID:        &programDayID,
 			ProgramNameSnapshot: &program.Name,
 			DayNameSnapshot:     &day.Name,
-			State:               "planned",
+			State:               models.SessionPlanned,
 			StartedAt:           &now,
 		}
 		if err := s.WithContext(ctx).Create(&session); err != nil {
@@ -236,7 +237,7 @@ func (r *repository) StartSessionForDay(ctx context.Context, programID, programD
 						PrescribedRpe:          ps.PrescribedRpe,
 						IntensityText:          ps.IntensityText,
 						ActualLoadModifier:     "absolute",
-						State:                  "pending",
+						State:                  models.SetLogPending,
 					})
 					seq++
 				}
@@ -300,11 +301,11 @@ func (r *repository) UpdateSetLog(ctx context.Context, sessionID, setLogID, owne
 			// Maintain completed_at: stamp it on the first move into completed,
 			// clear it on reopen. (No state change never reaches here.)
 			switch *input.State {
-			case "completed":
+			case models.SetLogCompleted:
 				if setLog.CompletedAt == nil {
 					assigns = append(assigns, sl.CompletedAt.Value(time.Now()))
 				}
-			case "pending", "skipped":
+			case models.SetLogPending, models.SetLogSkipped:
 				assigns = append(assigns, sl.CompletedAt.Null())
 			}
 		}
@@ -356,11 +357,11 @@ func recomputeSessionState(ctx context.Context, q *query.Query, sessionID uuid.U
 	for _, row := range rows {
 		total += row.Count
 		switch row.State {
-		case "pending":
+		case models.SetLogPending:
 			pending = row.Count
-		case "completed":
+		case models.SetLogCompleted:
 			completed = row.Count
-		case "skipped":
+		case models.SetLogSkipped:
 			skipped = row.Count
 		}
 	}
@@ -370,17 +371,17 @@ func recomputeSessionState(ctx context.Context, q *query.Query, sessionID uuid.U
 	case pending == 0:
 		now := time.Now()
 		if _, err := ss.WithContext(ctx).Where(ss.ID.Eq(sessionID)).
-			UpdateSimple(ss.State.Value("completed"), ss.CompletedAt.Value(now)); err != nil {
+			UpdateSimple(ss.State.Value(models.SessionCompleted), ss.CompletedAt.Value(now)); err != nil {
 			return fmt.Errorf("update session state: %w", err)
 		}
 	case completed > 0 || skipped > 0:
 		if _, err := ss.WithContext(ctx).Where(ss.ID.Eq(sessionID)).
-			UpdateSimple(ss.State.Value("in_progress"), ss.CompletedAt.Null()); err != nil {
+			UpdateSimple(ss.State.Value(models.SessionInProgress), ss.CompletedAt.Null()); err != nil {
 			return fmt.Errorf("update session state: %w", err)
 		}
 	default:
 		if _, err := ss.WithContext(ctx).Where(ss.ID.Eq(sessionID)).
-			UpdateSimple(ss.State.Value("planned"), ss.CompletedAt.Null()); err != nil {
+			UpdateSimple(ss.State.Value(models.SessionPlanned), ss.CompletedAt.Null()); err != nil {
 			return fmt.Errorf("update session state: %w", err)
 		}
 	}
@@ -458,11 +459,11 @@ func (r *repository) UpdateSetLogs(ctx context.Context, sessionID, ownerUserID u
 				assigns = append(assigns, sl.State.Value(*item.State))
 				// Maintain completed_at: stamp on first move into completed, clear on reopen.
 				switch *item.State {
-				case "completed":
+				case models.SetLogCompleted:
 					if byID[item.SetLogID].CompletedAt == nil {
 						assigns = append(assigns, sl.CompletedAt.Value(time.Now()))
 					}
-				case "pending", "skipped":
+				case models.SetLogPending, models.SetLogSkipped:
 					assigns = append(assigns, sl.CompletedAt.Null())
 				}
 			}
@@ -506,7 +507,7 @@ func (r *repository) FindCompletedDays(ctx context.Context, programID, ownerUser
 		Select(pw.Sequence.As("week_sequence"), pd.Sequence.As("day_sequence")).
 		Join(&generated.ProgramDay{}, pd.ID.EqCol(s.ProgramDayID)).
 		Join(&generated.ProgramWeek{}, pw.ID.EqCol(pd.ProgramWeekID)).
-		Where(s.UserID.Eq(ownerUserID), s.State.Eq("completed"), pw.ProgramID.Eq(programID)).
+		Where(s.UserID.Eq(ownerUserID), s.State.Eq(models.SessionCompleted), pw.ProgramID.Eq(programID)).
 		Group(pw.Sequence, pd.Sequence).
 		Order(pw.Sequence, pd.Sequence).
 		Scan(&rows)

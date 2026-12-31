@@ -38,7 +38,7 @@ export interface ApiProgramsIdGetRequest {
 export class ProgramsApi extends runtime.BaseAPI {
 
     /**
-     * Returns the lightweight program summaries (id, name, description, timestamps) for the authenticated user, ordered by created_at ASC.
+     * Returns the lightweight program summaries (id, name, description, start date, block week ranges, timestamps) for the authenticated user, ordered by created_at ASC.
      * List the caller\'s programs
      */
     async apiProgramsGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<ProgramSummaryResponse>>> {
@@ -61,7 +61,7 @@ export class ProgramsApi extends runtime.BaseAPI {
     }
 
     /**
-     * Returns the lightweight program summaries (id, name, description, timestamps) for the authenticated user, ordered by created_at ASC.
+     * Returns the lightweight program summaries (id, name, description, start date, block week ranges, timestamps) for the authenticated user, ordered by created_at ASC.
      * List the caller\'s programs
      */
     async apiProgramsGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<ProgramSummaryResponse>> {

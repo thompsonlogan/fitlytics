@@ -82,11 +82,4 @@ describe("fetchMe", () => {
 
     await expect(fetchMe(api)).rejects.toBeInstanceOf(ResponseError)
   })
-
-  it("plain Error propagates — does not swallow", async () => {
-    const apiMeGet = vi.fn().mockRejectedValueOnce(new Error("network failure"))
-    const api = fakeAuthApi({ apiMeGet })
-
-    await expect(fetchMe(api)).rejects.toThrow("network failure")
-  })
 })

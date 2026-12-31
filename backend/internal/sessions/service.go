@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/apierr"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 )
 
 type Service interface {
@@ -78,7 +79,7 @@ func validateSetLogUpdate(input UpdateSetLogRequest) error {
 	}
 	if input.State != nil {
 		switch *input.State {
-		case "pending", "completed", "skipped":
+		case models.SetLogPending, models.SetLogCompleted, models.SetLogSkipped:
 		default:
 			return fmt.Errorf("%w: state must be one of pending, completed, skipped", apierr.ErrInvalidInput)
 		}

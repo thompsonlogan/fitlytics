@@ -22,6 +22,17 @@ type RouterContext = {
   services: ServiceApis
 }
 
+async function requireUser({ context }: { context: RouterContext }) {
+  const me = await context.queryClient.ensureQueryData({
+    queryKey: ME_KEY,
+    queryFn: () => fetchMe(context.services.authApi),
+  })
+  if (!me) {
+    throw redirect({ href: WORKOS_LOGIN })
+  }
+  return me
+}
+
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
 })
@@ -41,14 +52,8 @@ const appLayoutRoute = createRoute({
 const todayRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "/today",
-  beforeLoad: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData({
-      queryKey: ME_KEY,
-      queryFn: () => fetchMe(context.services.authApi),
-    })
-    if (!me) {
-      throw redirect({ href: WORKOS_LOGIN })
-    }
+  beforeLoad: async (opts) => {
+    await requireUser(opts)
   },
   component: lazyRouteComponent(() => import("@/routes/today"), "TodayPage"),
 })
@@ -56,14 +61,8 @@ const todayRoute = createRoute({
 const coachLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "coach",
-  beforeLoad: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData({
-      queryKey: ME_KEY,
-      queryFn: () => fetchMe(context.services.authApi),
-    })
-    if (!me) {
-      throw redirect({ href: WORKOS_LOGIN })
-    }
+  beforeLoad: async (opts) => {
+    const me = await requireUser(opts)
     if (!isCoach(me)) {
       throw redirect({ to: "/today" })
     }
@@ -89,9 +88,12 @@ const programRoute = createRoute({
   component: NotFoundPage,
 })
 const historyRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: "/history",
-  component: NotFoundPage,
+  beforeLoad: async (opts) => {
+    await requireUser(opts)
+  },
+  component: lazyRouteComponent(() => import("@/routes/history"), "HistoryPage"),
 })
 const analyticsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -101,10 +103,9 @@ const analyticsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  appLayoutRoute.addChildren([todayRoute]),
+  appLayoutRoute.addChildren([todayRoute, historyRoute]),
   coachLayoutRoute.addChildren([coachRosterRoute, coachAthleteRoute]),
   programRoute,
-  historyRoute,
   analyticsRoute,
 ])
 
