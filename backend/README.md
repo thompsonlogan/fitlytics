@@ -137,6 +137,7 @@ Optional:
 | Variable | Default | Purpose |
 |---|---|---|
 | `APP_ENV` | `development` | `development` or `production` |
+| `HTTP_HOST` | `127.0.0.1` in development, all interfaces in production | API listen address |
 | `HTTP_PORT` | `8080` | API listen port |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `AUTH_BYPASS_USER_ID` | — | Skip JWT auth in dev (set to a `users.id` UUID) |
