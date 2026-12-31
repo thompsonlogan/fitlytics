@@ -13,6 +13,7 @@ import (
 
 type Config struct {
 	Env         string
+	HTTPHost    string // empty = all interfaces
 	HTTPPort    string
 	DatabaseURL string
 	LogLevel    string
@@ -71,6 +72,7 @@ func Load() (Config, error) {
 
 	c := Config{
 		Env:               env("APP_ENV", "development"),
+		HTTPHost:          env("HTTP_HOST", ""),
 		HTTPPort:          env("HTTP_PORT", "8080"),
 		DatabaseURL:       env("DATABASE_URL", ""),
 		LogLevel:          env("LOG_LEVEL", "info"),
@@ -154,6 +156,10 @@ func Load() (Config, error) {
 		}
 		problems = append(problems, invalid...)
 		return Config{}, fmt.Errorf("invalid config: %s", strings.Join(problems, "; "))
+	}
+	// Loopback in dev avoids a Windows Firewall prompt on every rebuild.
+	if c.HTTPHost == "" && !c.IsProduction() {
+		c.HTTPHost = "127.0.0.1"
 	}
 	if c.JWKSURL == "" {
 		c.JWKSURL = "https://api.workos.com/sso/jwks/" + c.WorkOSClientID

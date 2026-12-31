@@ -20,6 +20,7 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("R2_SECRET_ACCESS_KEY", "r2-secret-key")
 
 	t.Setenv("APP_ENV", "")
+	t.Setenv("HTTP_HOST", "")
 	t.Setenv("HTTP_PORT", "")
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("AUTH_BYPASS_USER_ID", "")
@@ -165,6 +166,32 @@ func TestLoadRejectsNonPositiveVideoLimits(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.key) {
 				t.Fatalf("error %q does not name %s", err.Error(), tt.key)
+			}
+		})
+	}
+}
+
+func TestLoadHTTPHost(t *testing.T) {
+	tests := []struct {
+		name, env, host, want string
+	}{
+		{"development defaults to loopback", "development", "", "127.0.0.1"},
+		{"production defaults to all interfaces", "production", "", ""},
+		{"development override", "development", "0.0.0.0", "0.0.0.0"},
+		{"production override", "production", "10.0.0.5", "10.0.0.5"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("APP_ENV", tt.env)
+			t.Setenv("HTTP_HOST", tt.host)
+
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.HTTPHost != tt.want {
+				t.Errorf("HTTPHost = %q, want %q", cfg.HTTPHost, tt.want)
 			}
 		})
 	}

@@ -118,6 +118,7 @@ Optional:
 | Variable | Purpose |
 |---|---|
 | `APP_ENV` | `development` (default) or `production` |
+| `HTTP_HOST` | API listen address (default `127.0.0.1` in development, all interfaces in production) |
 | `HTTP_PORT` | API port (default `8080`) |
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` (default `info`) |
 | `AUTH_BYPASS_USER_ID` | Skip WorkOS auth in dev — set to a `users.id` UUID |

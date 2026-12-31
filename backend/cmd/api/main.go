@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -116,7 +117,7 @@ func main() {
 		},
 	}, cfg.IsProduction())
 
-	if err := server.Run(ctx, ":"+cfg.HTTPPort, router, log); err != nil {
+	if err := server.Run(ctx, net.JoinHostPort(cfg.HTTPHost, cfg.HTTPPort), router, log); err != nil {
 		log.Error("server stopped with error", "error", err)
 		os.Exit(1)
 	}
