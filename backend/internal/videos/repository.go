@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -113,37 +114,34 @@ func (r *repository) CreateUpload(ctx context.Context, ownerID uuid.UUID, row *g
 			return fmt.Errorf("lookup existing video: %w", err)
 		}
 
-		total, err := sv.WithContext(ctx).
+		var usage struct {
+			Active    int
+			CheckedAt time.Time
+		}
+		err = sv.WithContext(ctx).
+			Select(sv.ID.Count().As("active"), sv.CreatedAt.Now().As("checked_at")).
 			Where(sv.UserID.Eq(ownerID), sv.Status.Neq(models.VideoFailed)).
-			Count()
+			Scan(&usage)
 		if err != nil {
 			return fmt.Errorf("count user videos: %w", err)
 		}
-		activeAfterReplacement := int(total)
-		if existing != nil && existing.Status != models.VideoFailed {
-			activeAfterReplacement--
-		}
-		if activeAfterReplacement < 0 {
-			activeAfterReplacement = 0
-		}
-		if activeAfterReplacement >= maxPerUser {
-			return &quotaError{limit: maxPerUser, aboveLimit: total > int64(maxPerUser)}
+		replacing := existing != nil && existing.Status != models.VideoFailed
+		if usage.Active > maxPerUser || (usage.Active == maxPerUser && !replacing) {
+			return &quotaError{limit: maxPerUser, aboveLimit: usage.Active > maxPerUser}
 		}
 
-		// Include failed and soft-deleted reservations. The Nth newest attempt
-		// sets the next opening even when the configured limit has decreased.
-		var retryAfter int64
-		err = tx.Raw(`
-            SELECT ceil(extract(epoch FROM created_at + interval '24 hours' - statement_timestamp()))::bigint
-            FROM set_videos
-            WHERE user_id = ? AND created_at > statement_timestamp() - interval '24 hours'
-            ORDER BY created_at DESC
-            LIMIT 1 OFFSET ?`, ownerID, maxPerDay-1).Scan(&retryAfter).Error
+		cutoff := usage.CheckedAt.Add(-24 * time.Hour)
+		attempts, err := sv.WithContext(ctx).Unscoped().
+			Select(sv.CreatedAt).
+			Where(sv.UserID.Eq(ownerID), sv.CreatedAt.Gt(cutoff)).
+			Order(sv.CreatedAt.Desc()).
+			Offset(maxPerDay - 1).Limit(1).Find()
 		if err != nil {
 			return fmt.Errorf("check daily video limit: %w", err)
 		}
-		if retryAfter > 0 {
-			return &quotaError{limit: maxPerDay, retryAfterSeconds: retryAfter}
+		if len(attempts) > 0 {
+			retryAfter := attempts[0].CreatedAt.Sub(cutoff)
+			return &quotaError{limit: maxPerDay, retryAfterSeconds: int64(math.Ceil(retryAfter.Seconds()))}
 		}
 
 		if existing != nil {

@@ -145,44 +145,13 @@ Optional:
 | `MAX_VIDEOS_PER_USER` | `5` | Max active videos per user |
 | `MAX_VIDEOS_PER_DAY` | `10` | Max accepted upload reservations per rolling 24h |
 
-### Changing video limits
+Pending and ready videos use a slot across all workouts. At the limit, users can
+replace a clip. Above it, they must delete clips first. Replacements, failed
+uploads and deleted videos still count toward the rolling 24-hour limit.
 
-The active limit applies across workouts. Pending and ready clips consume a
-slot. A user at capacity can replace an existing clip. Above capacity, delete
-clips to get back within the limit. The rolling 24-hour limit counts accepted
-reservations, including replacements, failures and soft-deleted attempts.
-Deleting a clip does not refund an attempt.
-
-Before lowering a limit, check deployment overrides and run this read-only
-preflight against representative data. Adjust the thresholds to the proposed
-values. The results describe database records, not an R2 inventory.
-
-~~~sql
-WITH live AS (
-  SELECT user_id, status, size_bytes, created_at
-  FROM fitlytics.set_videos
-  WHERE deleted_at IS NULL AND status IN ('pending','ready')
-), owners AS (
-  SELECT user_id, count(*) AS n FROM live GROUP BY user_id
-)
-SELECT
-  (SELECT count(*) FROM owners WHERE n > 5) AS over_five,
-  (SELECT count(*) FROM owners WHERE n = 5) AS at_five,
-  count(*) FILTER (WHERE status = 'ready' AND size_bytes > 104857600) AS above_100_mib,
-  percentile_disc(0.95) WITHIN GROUP (ORDER BY size_bytes)
-    FILTER (WHERE status = 'ready') AS p95_bytes,
-  count(*) FILTER (WHERE size_bytes IS NULL) AS unknown_size,
-  count(*) FILTER (WHERE status = 'pending'
-    AND created_at < now() - interval '1 hour') AS stale_candidates
-FROM live;
-~~~
-
-If 100 MiB would exclude common recordings, keep the existing byte limit in
-both settings and roll out the count limits first. Drain outstanding upload
-grants before lowering the byte cap. Set the API's `MAX_VIDEO_BYTES` and the
-frontend's `VITE_MAX_VIDEO_BYTES` build argument to the same value and rebuild
-the frontend. Existing ready videos remain playable. Restore the previous
-settings and rebuild to roll back.
+Before lowering the file limit, check existing upload sizes and let in-flight
+uploads finish. Match the frontend build argument `VITE_MAX_VIDEO_BYTES` to
+the API runtime setting `MAX_VIDEO_BYTES` and rebuild the frontend.
 
 ## Testing
 

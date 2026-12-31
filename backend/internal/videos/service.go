@@ -151,7 +151,6 @@ func (s *service) Finalize(ctx context.Context, videoID, ownerID uuid.UUID) (*Vi
 
 	updated, err := s.verifyPending(ctx, row)
 	if errors.Is(err, errNoLongerPending) {
-		// Another finalizer won. Return its result without touching storage.
 		updated, err = s.repo.GetOwned(ctx, videoID, ownerID)
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {

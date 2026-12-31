@@ -10,6 +10,7 @@ import (
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
+	"github.com/thompsonlogan/fitlytics/backend/internal/query"
 	"github.com/thompsonlogan/fitlytics/backend/internal/testdb"
 )
 
@@ -31,15 +32,15 @@ func TestVideoQuota_Postgres(t *testing.T) {
 
 	ctx := context.Background()
 	repo := NewRepository(db)
-	reserve := func(limit int) (uuid.UUID, error) {
+	reserve := func(limit int, createdAt time.Time) (uuid.UUID, error) {
 		id := uuid.New()
-		_, err := repo.CreateUpload(ctx, owner, &generated.SetVideo{ID: id, UserID: owner, SetLogID: set, Status: models.VideoPending, StorageKey: id.String()}, 5, limit)
+		_, err := repo.CreateUpload(ctx, owner, &generated.SetVideo{ID: id, UserID: owner, SetLogID: set, Status: models.VideoPending, StorageKey: id.String(), CreatedAt: createdAt}, 5, limit)
 		return id, err
 	}
 	// Each replacement soft-deletes the previous attempt. Fail the last
 	// reservation too, so neither status nor visibility can hide history.
 	for i := 1; i <= 10; i++ {
-		id, err := reserve(10)
+		id, err := reserve(10, now.Add(-time.Duration(10-i)*time.Hour))
 		if err != nil {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
@@ -52,28 +53,22 @@ func TestVideoQuota_Postgres(t *testing.T) {
 			}
 		}
 	}
-	if _, err := reserve(10); !errors.Is(err, ErrQuotaExceeded) {
+	if _, err := reserve(10, now); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("eleventh attempt: %v", err)
 	}
 
-	// Space the ten attempts one hour apart. At a lowered limit of three
-	// the third newest (two hours old) expires in 22 hours, not 15.
-	if err := db.Exec(`WITH ranked AS (
-        SELECT id, row_number() OVER (ORDER BY created_at DESC, id) - 1 AS hours_old
-        FROM set_videos WHERE user_id = ?
-    ) UPDATE set_videos v SET created_at = statement_timestamp() - ranked.hours_old * interval '1 hour'
-      FROM ranked WHERE ranked.id = v.id`, owner).Error; err != nil {
-		t.Fatal(err)
-	}
-	_, err := reserve(3)
+	// The third newest attempt is two hours old, so it expires in 22 hours.
+	_, err := reserve(3, now)
 	var quota *quotaError
 	if !errors.As(err, &quota) || quota.retryAfterSeconds < 22*3600-60 || quota.retryAfterSeconds > 22*3600 {
 		t.Fatalf("expected a 22h wait at lower limit, got %+v", quota)
 	}
-	if err := db.Exec("UPDATE set_videos SET created_at = created_at - interval '24 hours' WHERE user_id = ?", owner).Error; err != nil {
+	sv := query.Use(db).SetVideo
+	if _, err := sv.WithContext(ctx).Unscoped().Where(sv.UserID.Eq(owner)).
+		UpdateSimple(sv.CreatedAt.Value(now.Add(-25 * time.Hour))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reserve(3); err != nil {
+	if _, err := reserve(3, now); err != nil {
 		t.Fatalf("expired attempts blocked upload: %v", err)
 	}
 }

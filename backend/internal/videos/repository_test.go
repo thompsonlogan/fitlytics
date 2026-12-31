@@ -53,20 +53,22 @@ func expectNoExistingVideoForSet(mock sqlmock.Sqlmock, setLogID uuid.UUID) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 }
 
+var quotaCheckTime = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+
 func expectActiveVideoCount(mock sqlmock.Sqlmock, ownerID uuid.UUID, count int) {
-	mock.ExpectQuery(`SELECT count\(\*\) FROM "set_videos" WHERE .*"set_videos"\."status" <> .*deleted_at`).
+	mock.ExpectQuery(`SELECT COUNT\(.*\).*NOW\(\).* FROM "set_videos" WHERE .*"set_videos"\."status" <> .*deleted_at`).
 		WithArgs(uuidArg(ownerID), "failed").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count))
+		WillReturnRows(sqlmock.NewRows([]string{"active", "checked_at"}).AddRow(count, quotaCheckTime))
 }
 
-func expectDailyLimit(mock sqlmock.Sqlmock, ownerID uuid.UUID, limit int, retryAfter int64) {
-	// The WHERE clause intentionally has no status or deleted_at predicate.
-	rows := sqlmock.NewRows([]string{"seconds"})
-	if retryAfter > 0 {
-		rows.AddRow(retryAfter)
+func expectDailyLimit(mock sqlmock.Sqlmock, ownerID uuid.UUID, limit int, remaining time.Duration) {
+	cutoff := quotaCheckTime.Add(-24 * time.Hour)
+	rows := sqlmock.NewRows([]string{"created_at"})
+	if remaining > 0 {
+		rows.AddRow(cutoff.Add(remaining))
 	}
-	mock.ExpectQuery(`SELECT ceil.* FROM set_videos WHERE user_id = \$1 AND created_at > statement_timestamp\(\) - interval '24 hours' ORDER BY created_at DESC LIMIT 1 OFFSET \$2$`).
-		WithArgs(uuidArg(ownerID), limit-1).
+	mock.ExpectQuery(`SELECT "set_videos"\."created_at" FROM "set_videos" WHERE "set_videos"\."user_id" = \$1 AND "set_videos"\."created_at" > \$2 ORDER BY "set_videos"\."created_at" DESC LIMIT \$3 OFFSET \$4$`).
+		WithArgs(uuidArg(ownerID), cutoff, 1, limit-1).
 		WillReturnRows(rows)
 }
 
@@ -300,7 +302,7 @@ func TestRepositoryCreateUpload_PerDayQuotaRollsBack(t *testing.T) {
 	expectActiveVideoCount(mock, ownerID, 0)
 
 	// Trailing 24h all-attempts cap hits; failed/deleted attempts still count.
-	expectDailyLimit(mock, ownerID, maxPerDay, 91)
+	expectDailyLimit(mock, ownerID, maxPerDay, 90*time.Second+time.Millisecond)
 
 	mock.ExpectRollback()
 

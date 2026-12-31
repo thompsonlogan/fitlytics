@@ -100,7 +100,7 @@ export function useUploadSetVideo() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    retry: false, // Replaying the reservation consumes another daily attempt.
+    retry: false,
     mutationFn: async (vars: UploadSetVideoVars): Promise<VideoResponse> => {
       const created: CreateVideoUploadResponse =
         await videosApi.apiSessionsSessionIdSetLogsSetLogIdVideosPost({
