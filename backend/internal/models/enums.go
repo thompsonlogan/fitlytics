@@ -1,5 +1,12 @@
 package models
 
+type SortOrder string
+
+const (
+	SortAsc  SortOrder = "asc"
+	SortDesc SortOrder = "desc"
+)
+
 // Values of the set_type enum.
 const (
 	SetTypeWarmup = "warmup"

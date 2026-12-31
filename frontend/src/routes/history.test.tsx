@@ -49,7 +49,11 @@ function setup(page: Partial<Page> = {}, programs: ProgramSummaryResponse[] = []
   }))
   const apis = {
     historyApi: { apiHistoryGet: get },
-    referenceApi: { apiReferenceMusclesGet: vi.fn(async () => ({ muscles: ["front_delts"] })) },
+    referenceApi: {
+      apiReferenceMusclesGet: vi.fn(async () => ({
+        muscles: [{ value: "front_delts", displayName: "Front delts" }],
+      })),
+    },
     programsApi: { apiProgramsGet: vi.fn(async () => programs) },
   } as unknown as ServiceApis
 

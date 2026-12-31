@@ -9,6 +9,7 @@ import (
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/apierr"
 	"github.com/thompsonlogan/fitlytics/backend/internal/auth"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 )
 
 type Handler struct {
@@ -46,7 +47,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 // @Security     BearerAuth
 // @Router       /api/history [get]
 func (h *Handler) List(c *gin.Context) {
-	params := ListParams{Limit: defaultLimit, OrderBy: OrderByDate, Order: OrderDesc}
+	params := ListParams{Limit: defaultLimit, OrderBy: OrderByDate, Order: models.SortDesc}
 	if err := c.ShouldBindQuery(&params); err != nil {
 		apierr.BadRequest(c, "invalid query parameter")
 		return

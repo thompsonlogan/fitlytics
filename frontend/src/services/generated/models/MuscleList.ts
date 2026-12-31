@@ -13,6 +13,14 @@
  */
 
 import { mapValues } from '../runtime';
+import type { Muscle } from './Muscle';
+import {
+    MuscleFromJSON,
+    MuscleFromJSONTyped,
+    MuscleToJSON,
+    MuscleToJSONTyped,
+} from './Muscle';
+
 /**
  * 
  * @export
@@ -21,10 +29,10 @@ import { mapValues } from '../runtime';
 export interface MuscleList {
     /**
      * 
-     * @type {Array<string>}
+     * @type {Array<Muscle>}
      * @memberof MuscleList
      */
-    muscles?: Array<string>;
+    muscles?: Array<Muscle>;
 }
 
 /**
@@ -44,7 +52,7 @@ export function MuscleListFromJSONTyped(json: any, ignoreDiscriminator: boolean)
     }
     return {
         
-        'muscles': json['muscles'] == null ? undefined : json['muscles'],
+        'muscles': json['muscles'] == null ? undefined : ((json['muscles'] as Array<any>).map(MuscleFromJSON)),
     };
 }
 
@@ -59,7 +67,7 @@ export function MuscleListToJSONTyped(value?: MuscleList | null, ignoreDiscrimin
 
     return {
         
-        'muscles': value['muscles'],
+        'muscles': value['muscles'] == null ? undefined : ((value['muscles'] as Array<any>).map(MuscleToJSON)),
     };
 }
 

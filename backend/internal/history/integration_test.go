@@ -127,7 +127,7 @@ func TestHistory_Postgres(t *testing.T) {
 		t.Helper()
 		p.Limit = cmp.Or(p.Limit, defaultLimit)
 		p.OrderBy = cmp.Or(p.OrderBy, OrderByDate)
-		p.Order = cmp.Or(p.Order, OrderDesc)
+		p.Order = cmp.Or(p.Order, models.SortDesc)
 		page, err := svc.List(context.Background(), s.userID, p)
 		if err != nil {
 			t.Fatal(err)
@@ -146,9 +146,9 @@ func TestHistory_Postgres(t *testing.T) {
 			{"newest first", ListParams{}, []string{"50% Deadlift", "Bench", "Pull-up", "Squat"}, 4},
 			{"heaviest performed set first, no load last", ListParams{OrderBy: OrderByWeight},
 				[]string{"Bench", "50% Deadlift", "Squat", "Pull-up"}, 4},
-			{"lightest first, no load still last", ListParams{OrderBy: OrderByWeight, Order: OrderAsc},
+			{"lightest first, no load still last", ListParams{OrderBy: OrderByWeight, Order: models.SortAsc},
 				[]string{"Squat", "50% Deadlift", "Bench", "Pull-up"}, 4},
-			{"by name", ListParams{OrderBy: OrderByExercise, Order: OrderAsc},
+			{"by name", ListParams{OrderBy: OrderByExercise, Order: models.SortAsc},
 				[]string{"50% Deadlift", "Bench", "Pull-up", "Squat"}, 4},
 			{"filmed ignores warm-ups, skipped sets and unfinished uploads", ListParams{Filmed: true}, []string{"Pull-up"}, 1},
 			{"muscle", ListParams{Muscle: "chest"}, []string{"Bench"}, 1},
@@ -201,7 +201,7 @@ func TestHistory_Postgres(t *testing.T) {
 
 	t.Run("rejects an unknown muscle", func(t *testing.T) {
 		_, err := svc.List(context.Background(), s.userID, ListParams{
-			Muscle: "spleen", Limit: defaultLimit, OrderBy: OrderByDate, Order: OrderDesc,
+			Muscle: "spleen", Limit: defaultLimit, OrderBy: OrderByDate, Order: models.SortDesc,
 		})
 		if !errors.Is(err, apierr.ErrInvalidInput) {
 			t.Errorf("want ErrInvalidInput, got %v", err)

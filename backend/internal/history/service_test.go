@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/apierr"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 )
 
@@ -25,7 +26,7 @@ func (f *fakeRepo) List(context.Context, uuid.UUID, ListParams) ([]HistoryRow, i
 	return f.rows, f.total, f.err
 }
 
-var validParams = ListParams{Limit: 15, OrderBy: OrderByDate, Order: OrderDesc}
+var validParams = ListParams{Limit: 15, OrderBy: OrderByDate, Order: models.SortDesc}
 
 func TestService_RejectsInvalidParams(t *testing.T) {
 	from := time.Now()

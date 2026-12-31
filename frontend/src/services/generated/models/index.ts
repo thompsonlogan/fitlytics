@@ -13,6 +13,7 @@ export * from './HistoryEntry';
 export * from './HistoryPage';
 export * from './HistoryVideo';
 export * from './MeResponse';
+export * from './Muscle';
 export * from './MuscleList';
 export * from './ProblemDetails';
 export * from './ProgramBlockRangeResponse';

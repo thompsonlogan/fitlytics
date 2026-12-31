@@ -16,6 +16,7 @@ import (
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/apierr"
 	"github.com/thompsonlogan/fitlytics/backend/internal/auth"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 )
 
@@ -64,7 +65,7 @@ func TestHandlerList_BindsQueryAndScopesToCaller(t *testing.T) {
 		t.Errorf("date range: from=%v to=%v", p.From, p.To)
 	}
 	p.From, p.To = nil, nil
-	want := ListParams{Search: "squat", Muscle: "quads", Filmed: true, OrderBy: OrderByWeight, Order: OrderAsc, Limit: 10, Offset: 20}
+	want := ListParams{Search: "squat", Muscle: "quads", Filmed: true, OrderBy: OrderByWeight, Order: models.SortAsc, Limit: 10, Offset: 20}
 	if p != want {
 		t.Errorf("params: want %+v, got %+v", want, p)
 	}
@@ -81,7 +82,7 @@ func TestHandlerList_BindsQueryAndScopesToCaller(t *testing.T) {
 func TestHandlerList_DefaultsToNewestFirst(t *testing.T) {
 	svc := &fakeService{}
 	get(svc, uuid.New(), "")
-	if want := (ListParams{Limit: 15, OrderBy: OrderByDate, Order: OrderDesc}); svc.gotParams != want {
+	if want := (ListParams{Limit: 15, OrderBy: OrderByDate, Order: models.SortDesc}); svc.gotParams != want {
 		t.Errorf("params: want %+v, got %+v", want, svc.gotParams)
 	}
 }

@@ -30,8 +30,9 @@ func get(repo Repository) *httptest.ResponseRecorder {
 }
 
 func TestList_ReturnsMusclesInOrder(t *testing.T) {
-	w := get(fakeRepository{muscles: []string{"quads", "chest"}})
-	if w.Code != http.StatusOK || w.Body.String() != `{"muscles":["quads","chest"]}` {
+	w := get(fakeRepository{muscles: []string{"quads", "front_delts"}})
+	want := `{"muscles":[{"value":"quads","display_name":"Quads"},{"value":"front_delts","display_name":"Front delts"}]}`
+	if w.Code != http.StatusOK || w.Body.String() != want {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 }

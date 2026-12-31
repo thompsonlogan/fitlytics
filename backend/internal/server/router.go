@@ -85,7 +85,9 @@ func NewRouter(deps Dependencies, isProduction bool) *gin.Engine {
 	historyService := history.NewService(historyRepo)
 	historyHandler := history.NewHandler(historyService, deps.Log)
 
-	musclesHandler := muscles.NewHandler(muscles.NewService(muscles.NewRepository(deps.DB)), deps.Log)
+	musclesRepo := muscles.NewRepository(deps.DB)
+	musclesService := muscles.NewService(musclesRepo)
+	musclesHandler := muscles.NewHandler(musclesService, deps.Log)
 
 	videosRepo := videos.NewRepository(deps.DB)
 	videosService := videos.NewService(videosRepo, deps.VideoStore, deps.VideoLimits, deps.Log)

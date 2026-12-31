@@ -117,7 +117,7 @@ func (r *repository) orderExprs(p ListParams) []field.Expr {
 	se := r.q.SessionExercise
 
 	dir := field.OrderExpr.Desc
-	if p.Order == OrderAsc {
+	if p.Order == models.SortAsc {
 		dir = field.OrderExpr.Asc
 	}
 

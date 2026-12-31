@@ -21,8 +21,6 @@ import (
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 )
 
-// serve sends one request through the real routes. athleteID is what the
-// program-read guard resolves, so it differs from the caller for a coach.
 func serve(svc Service, callerID, athleteID uuid.UUID, method, path, body string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -62,7 +60,6 @@ func TestHandler_RejectsMalformedRequests(t *testing.T) {
 	}
 }
 
-// routes holds a valid request per endpoint, shared by the tests below.
 var (
 	programID, dayID, sessionID, setLogID = uuid.New(), uuid.New(), uuid.New(), uuid.New()
 
@@ -76,7 +73,6 @@ var (
 	}
 )
 
-// recorder answers every call with err, or a body naming the ids it received.
 func recorder(got *[]uuid.UUID, input *any, err error) *fakeService {
 	session := func(in any, ids ...uuid.UUID) (*SessionResponse, error) {
 		*got, *input = ids, in

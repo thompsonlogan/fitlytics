@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 )
 
 type HistoryPage struct {
@@ -43,21 +45,14 @@ const (
 	OrderByExercise OrderBy = "exercise"
 )
 
-type Order string
-
-const (
-	OrderAsc  Order = "asc"
-	OrderDesc Order = "desc"
-)
-
 type ListParams struct {
-	Limit   int32      `form:"limit"`
-	Offset  int32      `form:"offset"`
-	Search  string     `form:"search"`
-	Muscle  string     `form:"muscle"`
-	Filmed  bool       `form:"filmed"`
-	From    *time.Time `form:"from"`
-	To      *time.Time `form:"to"`
-	OrderBy OrderBy    `form:"orderBy"`
-	Order   Order      `form:"order"`
+	Limit   int32            `form:"limit"`
+	Offset  int32            `form:"offset"`
+	Search  string           `form:"search"`
+	Muscle  string           `form:"muscle"`
+	Filmed  bool             `form:"filmed"`
+	From    *time.Time       `form:"from"`
+	To      *time.Time       `form:"to"`
+	OrderBy OrderBy          `form:"orderBy"`
+	Order   models.SortOrder `form:"order"`
 }

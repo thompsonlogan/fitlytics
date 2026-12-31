@@ -3,6 +3,7 @@ package muscles
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 type Service interface {
@@ -18,9 +19,19 @@ func NewService(repo Repository) Service {
 }
 
 func (s *service) List(ctx context.Context) (*MuscleList, error) {
-	muscles, err := s.repo.List(ctx)
+	values, err := s.repo.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list muscles: %w", err)
 	}
+	muscles := make([]Muscle, len(values))
+	for i, v := range values {
+		muscles[i] = Muscle{Value: v, DisplayName: displayName(v)}
+	}
 	return &MuscleList{Muscles: muscles}, nil
+}
+
+// "front_delts" → "Front delts"
+func displayName(value string) string {
+	words := strings.ReplaceAll(value, "_", " ")
+	return strings.ToUpper(words[:1]) + words[1:]
 }

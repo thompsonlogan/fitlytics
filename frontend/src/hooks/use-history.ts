@@ -16,7 +16,6 @@ export function useHistory(params: ApiHistoryGetRequest) {
   return useQuery({
     queryKey: [...HISTORY_QUERY_KEY, params],
     queryFn: ({ signal }) => historyApi.apiHistoryGet(params, { signal }),
-    staleTime: 0,
     placeholderData: keepPreviousData,
   })
 }

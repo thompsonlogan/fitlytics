@@ -8,6 +8,5 @@ export function useMuscles() {
   return useQuery({
     queryKey: ["muscles"],
     queryFn: async () => (await referenceApi.apiReferenceMusclesGet()).muscles ?? [],
-    staleTime: Infinity,
   })
 }

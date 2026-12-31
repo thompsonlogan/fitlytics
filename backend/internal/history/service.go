@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/thompsonlogan/fitlytics/backend/internal/apierr"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 )
 
 type Service interface {
@@ -65,7 +66,7 @@ func validateParams(p ListParams) error {
 		return fmt.Errorf("%w: orderBy must be one of date, weight, exercise", apierr.ErrInvalidInput)
 	}
 	switch p.Order {
-	case OrderAsc, OrderDesc:
+	case models.SortAsc, models.SortDesc:
 	default:
 		return fmt.Errorf("%w: order must be one of asc, desc", apierr.ErrInvalidInput)
 	}
