@@ -141,9 +141,48 @@ Optional:
 | `HTTP_PORT` | `8080` | API listen port |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `AUTH_BYPASS_USER_ID` | — | Skip JWT auth in dev (set to a `users.id` UUID) |
-| `MAX_VIDEO_BYTES` | `524288000` | Per-upload size cap in bytes (500 MB) |
-| `MAX_VIDEOS_PER_USER` | `200` | Max active videos per user |
-| `MAX_VIDEOS_PER_DAY` | `50` | Max uploads per rolling 24h |
+| `MAX_VIDEO_BYTES` | `104857600` | Per-upload size cap in bytes (100 MiB) |
+| `MAX_VIDEOS_PER_USER` | `5` | Max active videos per user |
+| `MAX_VIDEOS_PER_DAY` | `10` | Max accepted upload reservations per rolling 24h |
+
+### Changing video limits
+
+The active limit applies across workouts. Pending and ready clips consume a
+slot. A user at capacity can replace an existing clip. Above capacity, delete
+clips to get back within the limit. The rolling 24-hour limit counts accepted
+reservations, including replacements, failures and soft-deleted attempts.
+Deleting a clip does not refund an attempt.
+
+Before lowering a limit, check deployment overrides and run this read-only
+preflight against representative data. Adjust the thresholds to the proposed
+values. The results describe database records, not an R2 inventory.
+
+~~~sql
+WITH live AS (
+  SELECT user_id, status, size_bytes, created_at
+  FROM fitlytics.set_videos
+  WHERE deleted_at IS NULL AND status IN ('pending','ready')
+), owners AS (
+  SELECT user_id, count(*) AS n FROM live GROUP BY user_id
+)
+SELECT
+  (SELECT count(*) FROM owners WHERE n > 5) AS over_five,
+  (SELECT count(*) FROM owners WHERE n = 5) AS at_five,
+  count(*) FILTER (WHERE status = 'ready' AND size_bytes > 104857600) AS above_100_mib,
+  percentile_disc(0.95) WITHIN GROUP (ORDER BY size_bytes)
+    FILTER (WHERE status = 'ready') AS p95_bytes,
+  count(*) FILTER (WHERE size_bytes IS NULL) AS unknown_size,
+  count(*) FILTER (WHERE status = 'pending'
+    AND created_at < now() - interval '1 hour') AS stale_candidates
+FROM live;
+~~~
+
+If 100 MiB would exclude common recordings, keep the existing byte limit in
+both settings and roll out the count limits first. Drain outstanding upload
+grants before lowering the byte cap. Set the API's `MAX_VIDEO_BYTES` and the
+frontend's `VITE_MAX_VIDEO_BYTES` build argument to the same value and rebuild
+the frontend. Existing ready videos remain playable. Restore the previous
+settings and rebuild to roll back.
 
 ## Testing
 

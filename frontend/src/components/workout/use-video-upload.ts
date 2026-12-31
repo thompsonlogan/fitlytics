@@ -12,8 +12,38 @@ import {
   useUpdateVideoNote,
   useUploadSetVideo,
 } from "@/hooks/use-set-videos"
+import { isResponseError, readApiProblem } from "@/services/api-error"
 import { type SetBlock } from "@/lib/program-data"
 import { type SetLogResponse, type VideoResponse } from "@/services/generated"
+
+async function uploadErrorMessage(err: unknown): Promise<string> {
+  if (isResponseError(err)) {
+    const problem = await readApiProblem(err)
+    if (err.response.status === 429) {
+      if (problem?.type === "urn:fitlytics:video-slots") {
+        return problem.detail || "Video slots are full. Replace or delete a clip."
+      }
+      if (problem?.type === "urn:fitlytics:video-daily-limit") {
+        const message = problem.detail || "Daily upload limit reached."
+        const delay = Number(err.response.headers.get("Retry-After"))
+        if (Number.isSafeInteger(delay) && delay > 0 && delay <= 86400) {
+          const retryAt = new Date(Date.now() + delay * 1000)
+          const localTime = retryAt.toLocaleString(undefined, {
+            dateStyle: "short",
+            timeStyle: "medium",
+          })
+          return `${message} Try again at ${localTime}.`
+        }
+        return message
+      }
+      return "Too many requests. Wait a moment and try again."
+    }
+    if (err.response.status === 400) {
+      return problem?.detail || "Check the video format and file size, then try again."
+    }
+  }
+  return "Upload failed. Check your connection and try again."
+}
 
 export type EnsureSetLog = (
   setIdx: number
@@ -50,7 +80,10 @@ export function useVideoUpload({
   const [setIdx, setSetIdx] = useState(initialSet)
   const [dragOver, setDragOver] = useState(false)
   const [uploadingSet, setUploadingSet] = useState<number | null>(null)
-  const [progress, setProgress] = useReducer((_current: number, nextProgress: number) => nextProgress, 0)
+  const [progress, setProgress] = useReducer(
+    (_current: number, nextProgress: number) => nextProgress,
+    0
+  )
   const [localError, setLocalError] = useState<string | null>(null)
   const [noteDrafts, setNoteDrafts] = useState<Record<number, string>>({})
   // Files the user has picked but not yet uploaded, keyed by set index so a
@@ -155,8 +188,8 @@ export function useVideoUpload({
         onProgress: (f) => setProgress(f),
       })
       discardStaged(idx)
-    } catch {
-      toast.error("Upload failed. Check your connection and try again.")
+    } catch (err) {
+      toast.error(await uploadErrorMessage(err))
     } finally {
       setUploadingSet(null)
     }
@@ -198,8 +231,7 @@ export function useVideoUpload({
 
   // setNoteDraft records the in-flight per-set note; commitNote persists it on
   // blur, skipping the write when nothing changed.
-  const setNoteDraft = (value: string) =>
-    setNoteDrafts((prev) => ({ ...prev, [setIdx]: value }))
+  const setNoteDraft = (value: string) => setNoteDrafts((prev) => ({ ...prev, [setIdx]: value }))
 
   function commitNote() {
     const draft = noteDrafts[setIdx]

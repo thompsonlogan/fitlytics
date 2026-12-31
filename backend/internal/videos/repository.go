@@ -18,6 +18,17 @@ import (
 
 var ErrQuotaExceeded = errors.New("video quota exceeded")
 
+type quotaError struct {
+	limit             int
+	aboveLimit        bool
+	retryAfterSeconds int64 // positive only for the rolling 24-hour limit
+}
+
+func (e *quotaError) Error() string { return ErrQuotaExceeded.Error() }
+func (e *quotaError) Unwrap() error { return ErrQuotaExceeded }
+
+var errNoLongerPending = errors.New("video is no longer pending")
+
 type Repository interface {
 	GetSessionOwner(ctx context.Context, sessionID uuid.UUID) (uuid.UUID, error)
 	GetVideoOwner(ctx context.Context, videoID uuid.UUID) (uuid.UUID, error)
@@ -116,19 +127,23 @@ func (r *repository) CreateUpload(ctx context.Context, ownerID uuid.UUID, row *g
 			activeAfterReplacement = 0
 		}
 		if activeAfterReplacement >= maxPerUser {
-			return ErrQuotaExceeded
+			return &quotaError{limit: maxPerUser, aboveLimit: total > int64(maxPerUser)}
 		}
 
-		since := time.Now().Add(-24 * time.Hour)
-		// Per-day quota is an abuse/rate cap over all recent attempts, including
-		// deleted or failed rows, so intentionally bypass the soft-delete scope.
-		recent, err := sv.WithContext(ctx).Unscoped().
-			Where(sv.UserID.Eq(ownerID), sv.CreatedAt.Gt(since)).Count()
+		// Include failed and soft-deleted reservations. The Nth newest attempt
+		// sets the next opening even when the configured limit has decreased.
+		var retryAfter int64
+		err = tx.Raw(`
+            SELECT ceil(extract(epoch FROM created_at + interval '24 hours' - statement_timestamp()))::bigint
+            FROM set_videos
+            WHERE user_id = ? AND created_at > statement_timestamp() - interval '24 hours'
+            ORDER BY created_at DESC
+            LIMIT 1 OFFSET ?`, ownerID, maxPerDay-1).Scan(&retryAfter).Error
 		if err != nil {
-			return fmt.Errorf("count recent videos: %w", err)
+			return fmt.Errorf("check daily video limit: %w", err)
 		}
-		if int(recent) >= maxPerDay {
-			return ErrQuotaExceeded
+		if retryAfter > 0 {
+			return &quotaError{limit: maxPerDay, retryAfterSeconds: retryAfter}
 		}
 
 		if existing != nil {
@@ -156,17 +171,28 @@ func (r *repository) GetOwned(ctx context.Context, videoID, ownerID uuid.UUID) (
 
 func (r *repository) MarkReady(ctx context.Context, videoID uuid.UUID, sizeBytes int64) (*generated.SetVideo, error) {
 	sv := r.q.SetVideo
-	if _, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).
-		UpdateSimple(sv.Status.Value(models.VideoReady), sv.SizeBytes.Value(sizeBytes)); err != nil {
+	result, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID), sv.Status.Eq(models.VideoPending)).
+		UpdateSimple(sv.Status.Value(models.VideoReady), sv.SizeBytes.Value(sizeBytes))
+	if err != nil {
 		return nil, fmt.Errorf("mark ready: %w", err)
+	}
+	if result.RowsAffected == 0 {
+		return nil, errNoLongerPending
 	}
 	return sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).First()
 }
 
 func (r *repository) MarkFailed(ctx context.Context, videoID uuid.UUID) error {
 	sv := r.q.SetVideo
-	_, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).UpdateSimple(sv.Status.Value(models.VideoFailed))
-	return err
+	result, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID), sv.Status.Eq(models.VideoPending)).
+		UpdateSimple(sv.Status.Value(models.VideoFailed))
+	if err != nil {
+		return fmt.Errorf("mark failed: %w", err)
+	}
+	if result.RowsAffected == 0 {
+		return errNoLongerPending
+	}
+	return nil
 }
 
 func (r *repository) UpdateNote(ctx context.Context, videoID, ownerID uuid.UUID, note *string) (*generated.SetVideo, error) {

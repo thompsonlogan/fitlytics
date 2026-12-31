@@ -145,60 +145,66 @@ func (s *service) Finalize(ctx context.Context, videoID, ownerID uuid.UUID) (*Vi
 		return nil, fmt.Errorf("get video: %w", err)
 	}
 
+	if row.Status != models.VideoPending {
+		return s.finalizedVideo(ctx, row)
+	}
+
+	updated, err := s.verifyPending(ctx, row)
+	if errors.Is(err, errNoLongerPending) {
+		// Another finalizer won. Return its result without touching storage.
+		updated, err = s.repo.GetOwned(ctx, videoID, ownerID)
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apierr.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.finalizedVideo(ctx, updated)
+}
+
+func (s *service) finalizedVideo(ctx context.Context, row *generated.SetVideo) (*VideoResponse, error) {
+	if row.Status != models.VideoReady {
+		return nil, fmt.Errorf("%w: upload is no longer pending", apierr.ErrInvalidInput)
+	}
+	return ptr(mapVideo(*row, s.playbackURL(ctx, row.StorageKey))), nil
+}
+
+func (s *service) verifyPending(ctx context.Context, row *generated.SetVideo) (*generated.SetVideo, error) {
 	head, err := s.store.Head(ctx, row.StorageKey)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
-			// No object landed — mark failed so the slot frees up and reject.
-			_ = s.repo.MarkFailed(ctx, videoID)
+			if err := s.repo.MarkFailed(ctx, row.ID); err != nil {
+				return nil, err
+			}
 			return nil, fmt.Errorf("%w: upload not found in storage", apierr.ErrInvalidInput)
 		}
-		// Transient store failure: leave the row pending so the client can
-		// retry finalize without re-uploading.
+		// A transient storage error leaves the reservation available for retry.
 		return nil, fmt.Errorf("head upload: %w", err)
 	}
-	if head.SizeBytes > s.limits.MaxBytes {
-		if derr := s.store.Delete(ctx, row.StorageKey); derr != nil {
-			s.log.WarnContext(ctx, "failed to delete oversize video object", slog.String("key", row.StorageKey), slog.Any("error", derr))
-		}
-		_ = s.repo.MarkFailed(ctx, videoID)
-		return nil, fmt.Errorf("%w: uploaded file exceeds the size limit", apierr.ErrInvalidInput)
+
+	var reason string
+	switch {
+	case head.SizeBytes > s.limits.MaxBytes:
+		reason = "uploaded file exceeds the size limit"
+	case row.SizeBytes != nil && *row.SizeBytes != head.SizeBytes:
+		reason = "upload did not complete (size mismatch); please try again"
+	case row.ContentType != nil && head.ContentType != "" && head.ContentType != *row.ContentType:
+		reason = "uploaded file type does not match the reserved type"
+	default:
+		return s.repo.MarkReady(ctx, row.ID, head.SizeBytes)
 	}
 
-	if row.SizeBytes != nil && *row.SizeBytes != head.SizeBytes {
-		s.log.WarnContext(ctx, "video upload size mismatch; rejecting",
-			slog.String("key", row.StorageKey),
-			slog.Int64("reserved_bytes", *row.SizeBytes),
-			slog.Int64("stored_bytes", head.SizeBytes),
-		)
-		if derr := s.store.Delete(ctx, row.StorageKey); derr != nil {
-			s.log.WarnContext(ctx, "failed to delete mismatched video object", slog.String("key", row.StorageKey), slog.Any("error", derr))
-		}
-		_ = s.repo.MarkFailed(ctx, videoID)
-		return nil, fmt.Errorf("%w: upload did not complete (size mismatch); please try again", apierr.ErrInvalidInput)
+	// Only the request that actually failed this pending row may delete its
+	// object. A concurrent success must never lose the video it just published.
+	if err := s.repo.MarkFailed(ctx, row.ID); err != nil {
+		return nil, err
 	}
-
-	// Reject if the object that actually landed isn't the content-type we
-	// reserved the slot for.
-	if row.ContentType != nil && head.ContentType != "" && head.ContentType != *row.ContentType {
-		s.log.WarnContext(ctx, "video upload content-type mismatch; rejecting",
-			slog.String("key", row.StorageKey),
-			slog.String("reserved_type", *row.ContentType),
-			slog.String("stored_type", head.ContentType),
-		)
-		if derr := s.store.Delete(ctx, row.StorageKey); derr != nil {
-			s.log.WarnContext(ctx, "failed to delete mismatched-type video object", slog.String("key", row.StorageKey), slog.Any("error", derr))
-		}
-		_ = s.repo.MarkFailed(ctx, videoID)
-		return nil, fmt.Errorf("%w: uploaded file type does not match the reserved type", apierr.ErrInvalidInput)
+	s.log.WarnContext(ctx, "video upload rejected", slog.String("key", row.StorageKey), slog.String("reason", reason))
+	if err := s.store.Delete(ctx, row.StorageKey); err != nil {
+		s.log.WarnContext(ctx, "failed to delete rejected video object", slog.String("key", row.StorageKey), slog.Any("error", err))
 	}
-
-	updated, err := s.repo.MarkReady(ctx, videoID, head.SizeBytes)
-	if err != nil {
-		return nil, fmt.Errorf("mark ready: %w", err)
-	}
-
-	playback := s.playbackURL(ctx, updated.StorageKey)
-	return ptr(mapVideo(*updated, playback)), nil
+	return nil, fmt.Errorf("%w: %s", apierr.ErrInvalidInput, reason)
 }
 
 func (s *service) ListForSession(ctx context.Context, sessionID, ownerID uuid.UUID) ([]VideoResponse, error) {

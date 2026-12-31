@@ -9,6 +9,11 @@ vi.mock(
 
 import { VideoDropZone } from "@/components/workout/video-drop-zone"
 
+vi.mock("@/hooks/use-set-videos", () => ({
+  MAX_VIDEO_BYTES: 75 * 1024 * 1024,
+  ALLOWED_VIDEO_TYPES: ["video/mp4", "video/quicktime", "video/webm"],
+}))
+
 function renderZone(isMobile: boolean) {
   const onBrowse = vi.fn()
   const onRecord = vi.fn()
@@ -27,6 +32,11 @@ function renderZone(isMobile: boolean) {
 }
 
 describe("VideoDropZone", () => {
+  it.each([true, false])("shows the configured limit on mobile=%s", (isMobile) => {
+    renderZone(isMobile)
+    expect(screen.getByText(/MP4, MOV, WEBM .* up to 75\.0 MiB/)).toBeInTheDocument()
+  })
+
   it("browses files when the desktop zone is clicked", async () => {
     const user = userEvent.setup()
     const { onBrowse } = renderZone(false)

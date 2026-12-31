@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import {
-  isFieldValidationError,
-  isResponseErrorWithStatus,
-  readApiErrorMessage,
-} from "./api-error"
+import { isFieldValidationError, isResponseErrorWithStatus, readApiErrorMessage } from "./api-error"
 import { ResponseError } from "./generated/runtime"
 
 function makeResponseError(status: number, body?: unknown): ResponseError {
@@ -50,8 +46,17 @@ describe("readApiErrorMessage", () => {
     expect(await readApiErrorMessage(err)).toBe("actual_load_kg out of range")
   })
 
-  it("returns undefined for a body without an error field", async () => {
-    expect(await readApiErrorMessage(makeResponseError(400, { detail: "x" }))).toBeUndefined()
+  it("prefers Problem Details and leaves the original response readable", async () => {
+    const body = { detail: "Invalid load", error: "legacy" }
+    const err = makeResponseError(400, body)
+    expect(await readApiErrorMessage(err)).toBe(body.detail)
+    expect(await err.response.json()).toEqual(body)
+  })
+
+  it("ignores non-string problem fields", async () => {
+    expect(
+      await readApiErrorMessage(makeResponseError(400, { detail: {}, error: 4 }))
+    ).toBeUndefined()
   })
 
   it("returns undefined for an unparseable body", async () => {

@@ -19,7 +19,7 @@ import (
 
 func silentLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-func testLimits() Limits { return Limits{MaxBytes: 500 * 1024 * 1024, MaxPerUser: 200, MaxPerDay: 50} }
+func testLimits() Limits { return Limits{MaxBytes: 100 * 1024 * 1024, MaxPerUser: 5, MaxPerDay: 10} }
 
 // ─── fakes ──────────────────────────────────────────────────────────────────
 
@@ -151,7 +151,7 @@ func TestCreateUpload_RejectsInvalidMetadata(t *testing.T) {
 		},
 		{
 			name: "oversize",
-			in:   CreateVideoUploadRequest{Filename: "x.mp4", ContentType: "video/mp4", SizeBytes: 600 * 1024 * 1024},
+			in:   CreateVideoUploadRequest{Filename: "x.mp4", ContentType: "video/mp4", SizeBytes: testLimits().MaxBytes + 1},
 		},
 		{
 			name: "empty file",
@@ -186,7 +186,7 @@ func TestCreateUpload_AcceptsMetadataBoundaries(t *testing.T) {
 		CreateVideoUploadRequest{
 			Filename:    repeatRune('f', maxFilenameChars),
 			ContentType: "video/mp4",
-			SizeBytes:   10,
+			SizeBytes:   testLimits().MaxBytes,
 			DurationSec: ptr(0.0),
 			Note:        &note,
 		})
@@ -366,7 +366,7 @@ func TestFinalize_OversizeObjectIsDeletedAndRejected(t *testing.T) {
 		markFailedFn: func(context.Context, uuid.UUID) error { return nil },
 	}
 	store := &fakeStore{headFn: func(context.Context, string) (storage.HeadResult, error) {
-		return storage.HeadResult{SizeBytes: 600 * 1024 * 1024}, nil
+		return storage.HeadResult{SizeBytes: testLimits().MaxBytes + 1}, nil
 	}}
 	svc := NewService(repo, store, testLimits(), silentLogger())
 
@@ -575,5 +575,45 @@ func TestUpdateNote_AcceptsBoundaryNote(t *testing.T) {
 	}
 	if out.Note == nil || *out.Note != note {
 		t.Fatalf("response note mismatch: %+v", out.Note)
+	}
+}
+
+func TestFinalize_DoesNotRevalidateSettledRows(t *testing.T) {
+	for _, status := range []string{"ready", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			row := sizedRow(uuid.New(), 200*1024*1024)
+			row.Status = status
+			repo := &fakeRepo{getOwnedFn: func(context.Context, uuid.UUID, uuid.UUID) (*generated.SetVideo, error) { return row, nil }}
+			store := &fakeStore{} // Unconfigured HEAD and mutation fakes panic on unexpected calls.
+			got, err := NewService(repo, store, testLimits(), silentLogger()).Finalize(context.Background(), row.ID, row.UserID)
+			if status == "ready" {
+				if err != nil || got == nil || got.ID != row.ID || got.PlaybackURL == nil {
+					t.Fatalf("retry: %+v, %v", got, err)
+				}
+			} else if !errors.Is(err, apierr.ErrInvalidInput) || got != nil {
+				t.Fatalf("failed row: %+v, %v", got, err)
+			}
+			if len(store.deleted) != 0 {
+				t.Fatal("deleted a settled object")
+			}
+		})
+	}
+}
+
+func TestFinalize_LosingRejectionCannotDeletePublishedClip(t *testing.T) {
+	row := sizedRow(uuid.New(), 100)
+	repo := &fakeRepo{
+		getOwnedFn: func(context.Context, uuid.UUID, uuid.UUID) (*generated.SetVideo, error) { return row, nil },
+		markFailedFn: func(context.Context, uuid.UUID) error {
+			row.Status = "ready"
+			return errNoLongerPending
+		},
+	}
+	store := &fakeStore{headFn: func(context.Context, string) (storage.HeadResult, error) {
+		return storage.HeadResult{SizeBytes: 99}, nil
+	}}
+	got, err := NewService(repo, store, testLimits(), silentLogger()).Finalize(context.Background(), row.ID, row.UserID)
+	if err != nil || got == nil || got.Status != "ready" || len(store.deleted) > 0 {
+		t.Fatalf("lost race: %+v, %v, deleted=%v", got, err, store.deleted)
 	}
 }
