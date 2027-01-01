@@ -49,7 +49,7 @@ func seedUploads(t *testing.T, db *gorm.DB) *uploadFixture {
 	f := &uploadFixture{db: db, owner: owner, session: session, repo: NewRepository(db)}
 	for i := 1; i <= 6; i++ {
 		id := uuid.New()
-		requireOK(t, db.Create(&generated.SetLog{ID: id, SessionExerciseID: entry, UserID: owner, ExerciseID: exercise, Sequence: int32(i), SetType: "working", State: "pending"}).Error)
+		requireOK(t, db.Create(&generated.SetLog{ID: id, SessionExerciseID: entry, UserID: owner, ExerciseID: exercise, Sequence: int32(i), SetType: "working", State: models.SetLogPending}).Error)
 		f.sets = append(f.sets, id)
 	}
 	f.store = &fakeStore{headFn: func(context.Context, string) (storage.HeadResult, error) {
@@ -79,7 +79,7 @@ func (f *uploadFixture) reserve(t *testing.T, index int) uuid.UUID {
 	t.Helper()
 	res, err := f.svc.CreateUpload(t.Context(), f.session, f.sets[index], f.owner, uploadRequest())
 	requireOK(t, err)
-	if res.Video.Status != "pending" || res.Video.PlaybackURL != nil || !strings.Contains(res.Upload.URL, "/staging/") {
+	if res.Video.Status != models.VideoPending || res.Video.PlaybackURL != nil || !strings.Contains(res.Upload.URL, "/staging/") {
 		t.Fatal("unexpected reservation")
 	}
 	return res.Video.ID
@@ -90,7 +90,7 @@ func (f *uploadFixture) publish(t *testing.T, index int) uuid.UUID {
 	id := f.reserve(t, index)
 	row, err := f.svc.Finalize(t.Context(), id, f.owner)
 	requireOK(t, err)
-	if row.ID != id || row.Status != "ready" || row.PlaybackURL == nil || !strings.Contains(*row.PlaybackURL, "/videos/") {
+	if row.ID != id || row.Status != models.VideoReady || row.PlaybackURL == nil || !strings.Contains(*row.PlaybackURL, "/videos/") {
 		t.Fatal("expected permanent playback")
 	}
 	return id
@@ -273,7 +273,7 @@ func TestReplacementPreservesReviewAndRetiresObjects(t *testing.T) {
 		t.Fatalf("jobs: %v, deletes: %v", jobs, f.store.deleted)
 	}
 	for _, job := range jobs {
-		if job.State != "pending" || job.StorageKey == current.StorageKey {
+		if job.State != models.VideoDeletePending || job.StorageKey == current.StorageKey {
 			t.Fatal(job)
 		}
 		if strings.HasPrefix(job.StorageKey, "staging/") && !job.DueAt.After(time.Now()) {
@@ -371,7 +371,7 @@ func TestLegacyCutover(t *testing.T) {
 	requireOK(t, f.svc.Delete(ctx, ready, f.owner))
 	var job generated.VideoDeleteJob
 	requireOK(t, db.First(&job).Error)
-	if job.State != "done" {
+	if job.State != models.VideoDeleteDone {
 		t.Fatal("legacy delete", job)
 	}
 }

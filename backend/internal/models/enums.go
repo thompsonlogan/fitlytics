@@ -32,3 +32,34 @@ const (
 	VideoReady   = "ready"
 	VideoFailed  = "failed"
 )
+
+const (
+	UploadPending   = "pending"
+	UploadVerifying = "verifying"
+	UploadPublished = "published"
+	UploadExpired   = "expired"
+	UploadFailed    = "failed"
+	UploadCanceled  = "canceled"
+	UploadLegacy    = "legacy"
+)
+
+const (
+	VideoObjectReserved = "reserved"
+	VideoObjectLive     = "live"
+	VideoObjectRetired  = "retired"
+	VideoObjectDeleted  = "deleted"
+	VideoObjectInspect  = "inspect"
+)
+
+const (
+	VideoKindStaging   = "staging"
+	VideoKindPermanent = "permanent"
+	VideoKindLegacy    = "legacy"
+)
+
+const (
+	VideoDeletePending     = "pending"
+	VideoDeleteRunning     = "running"
+	VideoDeleteDone        = "done"
+	VideoDeleteQuarantined = "quarantined"
+)

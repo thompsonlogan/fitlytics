@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { isResponseError, readApiProblem } from "@/services/api-error"
+import { isResponseError, readApiProblem, videoProblem } from "@/services/api-error"
 import { refreshHistory } from "@/hooks/use-history"
 import { useServices } from "@/services/context"
 import {
@@ -110,8 +110,8 @@ async function retryUploadStep<T>(
       if (attempt === 2) throw error
       if (isResponseError(error)) {
         const problem = await readApiProblem(error)
-        if (problem?.type === "urn:fitlytics:uploads-paused") throw error
-        const busy = finalize && problem?.type === "urn:fitlytics:retry-finalize"
+        if (problem?.type === videoProblem.uploadsPaused) throw error
+        const busy = finalize && problem?.type === videoProblem.retryFinalize
         if (!busy && error.response.status < 500) throw error
       }
       await new Promise((resolve) => setTimeout(resolve, finalize ? 2000 : 500))

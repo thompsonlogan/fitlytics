@@ -35,13 +35,13 @@ import {
  */
 export interface CreateVideoUploadResponse {
     /**
-     * Verification must finish before this deadline.
+     * 
      * @type {string}
      * @memberof CreateVideoUploadResponse
      */
     finalizeBy?: string;
     /**
-     * Deadline for starting the signed PUT.
+     * 
      * @type {string}
      * @memberof CreateVideoUploadResponse
      */

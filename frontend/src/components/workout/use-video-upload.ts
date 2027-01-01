@@ -12,23 +12,22 @@ import {
   useUpdateVideoNote,
   useUploadSetVideo,
 } from "@/hooks/use-set-videos"
-import { isResponseError, readApiProblem } from "@/services/api-error"
+import { isResponseError, readApiProblem, videoProblem } from "@/services/api-error"
 import { type SetBlock } from "@/lib/program-data"
 import { type SetLogResponse, type VideoResponse } from "@/services/generated"
 
 async function uploadErrorMessage(err: unknown): Promise<string> {
   if (isResponseError(err)) {
     const problem = await readApiProblem(err)
-    if (problem?.type === "urn:fitlytics:uploads-paused")
-      return "Video uploads are temporarily paused."
-    if (problem?.type === "urn:fitlytics:retry-finalize")
+    if (problem?.type === videoProblem.uploadsPaused) return "Video uploads are temporarily paused."
+    if (problem?.type === videoProblem.retryFinalize)
       return "Couldn’t verify this upload. Please try again."
     if (err.response.status === 409) return problem?.detail || "This upload is no longer available."
     if (err.response.status === 429) {
-      if (problem?.type === "urn:fitlytics:video-slots") {
+      if (problem?.type === videoProblem.slotsFull) {
         return problem.detail || "Video slots are full. Replace or delete a clip."
       }
-      if (problem?.type === "urn:fitlytics:video-daily-limit") {
+      if (problem?.type === videoProblem.dailyLimit) {
         const message = problem.detail || "Daily upload limit reached."
         const delay = Number(err.response.headers.get("Retry-After"))
         if (Number.isSafeInteger(delay) && delay > 0 && delay <= 86400) {

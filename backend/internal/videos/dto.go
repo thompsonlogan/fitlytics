@@ -34,12 +34,10 @@ type VideoResponse struct {
 } // @name VideoResponse
 
 type CreateVideoUploadResponse struct {
-	// Deadline for starting the signed PUT.
-	GrantExpiresAt time.Time `json:"grant_expires_at"`
-	// Verification must finish before this deadline.
-	FinalizeBy time.Time               `json:"finalize_by"`
-	Video      VideoResponse           `json:"video"`
-	Upload     storage.PresignedUpload `json:"upload"`
+	GrantExpiresAt time.Time               `json:"grant_expires_at"`
+	FinalizeBy     time.Time               `json:"finalize_by"`
+	Video          VideoResponse           `json:"video"`
+	Upload         storage.PresignedUpload `json:"upload"`
 } // @name CreateVideoUploadResponse
 
 // UpdateVideoRequest is a partial update — currently only the note.

@@ -1,11 +1,8 @@
 package videos
 
 import (
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -266,43 +263,4 @@ func (h *Handler) Cancel(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
-}
-
-func (h *Handler) writeServiceError(c *gin.Context, op string, err error, attrs ...slog.Attr) {
-	var quota *quotaError
-	switch {
-	case errors.Is(err, errConflict), errors.Is(err, errInProgress):
-		apierr.Conflict(c, err.Error())
-	case errors.Is(err, errPaused):
-		apierr.RespondTyped(c, 503, "urn:fitlytics:uploads-paused", "Video uploads are temporarily paused.")
-	case errors.Is(err, errRetry), errors.Is(err, errBusy):
-		c.Header("Retry-After", "2")
-		status := http.StatusServiceUnavailable
-		if errors.Is(err, errBusy) {
-			status = http.StatusConflict
-		}
-		apierr.RespondTyped(c, status, "urn:fitlytics:retry-finalize", err.Error())
-	case errors.Is(err, apierr.ErrNotFound):
-		apierr.NotFound(c, "video not found")
-	case errors.Is(err, apierr.ErrInvalidInput):
-		apierr.BadRequest(c, err.Error())
-	case errors.As(err, &quota):
-		if quota.retryAfterSeconds > 0 {
-			c.Header("Retry-After", strconv.FormatInt(quota.retryAfterSeconds, 10))
-			apierr.RespondTyped(c, http.StatusTooManyRequests, "urn:fitlytics:video-daily-limit",
-				fmt.Sprintf("You've reached the limit of %d upload attempts in 24 hours.", quota.limit))
-			return
-		}
-		detail := fmt.Sprintf("All %d video slots are in use. Replace or delete a clip.", quota.limit)
-		if quota.aboveLimit {
-			detail = fmt.Sprintf("You have more than %d videos. Delete clips to get back within your limit.", quota.limit)
-		}
-		apierr.RespondTyped(c, http.StatusTooManyRequests, "urn:fitlytics:video-slots", detail)
-	case errors.Is(err, ErrQuotaExceeded):
-		apierr.TooManyRequests(c, "video quota exceeded")
-	default:
-		logAttrs := append([]slog.Attr{slog.Any("error", err)}, attrs...)
-		h.log.LogAttrs(c.Request.Context(), slog.LevelError, op+" failed", logAttrs...)
-		apierr.InternalServerError(c, "internal server error")
-	}
 }

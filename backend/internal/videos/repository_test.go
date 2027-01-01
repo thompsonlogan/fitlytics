@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
@@ -100,4 +103,55 @@ func TestRepositoryListBySession_UnownedSessionShortCircuits(t *testing.T) {
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
 	}
+}
+
+func TestRepositoryCancelKeepsOnlyThePublishedObjectLive(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := t.Context()
+	old := f.publish(t, 0)
+	id := f.reserve(t, 0)
+	a, _, err := f.repo.Claim(ctx, id, f.owner)
+	requireOK(t, err)
+	requireOK(t, f.repo.PrepareCopy(ctx, a, "videos/canceled"))
+	if err := f.repo.Cancel(ctx, id, uuid.New()); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("foreign cancel: %v", err)
+	}
+	requireOK(t, f.repo.Cancel(ctx, id, f.owner))
+	requireOK(t, f.repo.Cancel(ctx, id, f.owner))
+	var canceled generated.VideoUploadAttempt
+	requireOK(t, f.db.First(&canceled, id).Error)
+	if canceled.State != models.UploadCanceled || canceled.Note != nil || canceled.OriginalName != nil || canceled.LeaseUntil != nil {
+		t.Fatalf("attempt not retired: %+v", canceled)
+	}
+	var objects []generated.VideoObject
+	requireOK(t, f.db.Find(&objects).Error)
+	for _, o := range objects {
+		want := models.VideoObjectRetired
+		if *o.AttemptID == old && o.Kind == models.VideoKindPermanent {
+			want = models.VideoObjectLive
+		}
+		if o.State != want {
+			t.Fatalf("%s: got %s, want %s", o.StorageKey, o.State, want)
+		}
+	}
+	var jobs []generated.VideoDeleteJob
+	requireOK(t, f.db.Find(&jobs).Error)
+	if len(objects) != 4 || len(jobs) != 3 {
+		t.Fatalf("objects=%d, jobs=%d", len(objects), len(jobs))
+	}
+}
+
+func TestRepositoryRollbackReleasesOwnerLock(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	repo := f.repo.(*repository)
+	rollback := errors.New("force rollback")
+	err := repo.withOwner(ctx, f.owner, func(*uploadTx) error {
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	requireOK(t, repo.withOwner(ctx, f.owner, func(*uploadTx) error { return nil }))
 }

@@ -1,5 +1,12 @@
 import { ResponseError } from "./generated/runtime"
 
+export const videoProblem = {
+  uploadsPaused: "urn:fitlytics:uploads-paused",
+  retryFinalize: "urn:fitlytics:retry-finalize",
+  slotsFull: "urn:fitlytics:video-slots",
+  dailyLimit: "urn:fitlytics:video-daily-limit",
+} as const
+
 export function isResponseError(err: unknown): err is ResponseError {
   return err instanceof ResponseError
 }

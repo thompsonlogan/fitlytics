@@ -11,7 +11,7 @@ import (
 )
 
 func TestSignedUploadConstraints(t *testing.T) {
-	store, err := NewR2Store(R2Config{"https://test.r2.cloudflarestorage.com", "private", "test", "test"})
+	store, err := NewR2Store(R2Config{"https://storage.invalid", "private", "test", "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

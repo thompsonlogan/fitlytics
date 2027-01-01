@@ -24,7 +24,7 @@ const (
 var (
 	errConflict   = errors.New("upload is no longer available or request ID was reused")
 	errBusy       = errors.New("upload verification in progress")
-	errInProgress = errors.New("An upload is already in progress. Finish it or wait up to 25 minutes before trying again.")
+	errInProgress = errors.New("upload already in progress")
 	errRetry      = errors.New("upload could not be verified yet")
 	errPaused     = errors.New("uploads are paused")
 )
@@ -52,12 +52,12 @@ func (tx *uploadTx) target(a *generated.VideoUploadAttempt, limit int) (*generat
 		Join(&generated.SessionExercise{}, se.ID.EqCol(sl.SessionExerciseID)).
 		Join(&generated.Session{}, ss.ID.EqCol(se.SessionID)).
 		Where(sl.ID.Eq(a.SetLogID), sl.UserID.Eq(a.UserID), ss.ID.Eq(a.SessionID), ss.UserID.Eq(a.UserID), ss.DeletedAt.IsNull()).
-		Clauses(clause.Locking{Strength: "SHARE"}).First()
+		Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).First()
 	if err != nil {
 		return nil, err
 	}
 	v := tx.q.SetVideo
-	old, err := v.WithContext(tx.ctx).Where(v.SetLogID.Eq(a.SetLogID), v.UserID.Eq(a.UserID)).Clauses(clause.Locking{Strength: "UPDATE"}).First()
+	old, err := v.WithContext(tx.ctx).Where(v.SetLogID.Eq(a.SetLogID), v.UserID.Eq(a.UserID)).Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).First()
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		old = nil
 	} else if err != nil {
@@ -75,7 +75,7 @@ func (tx *uploadTx) target(a *generated.VideoUploadAttempt, limit int) (*generat
 
 func (tx *uploadTx) active(owner uuid.UUID) (*generated.VideoUploadAttempt, error) {
 	t := tx.q.VideoUploadAttempt
-	a, err := t.WithContext(tx.ctx).Where(t.UserID.Eq(owner), t.State.In("pending", "verifying")).First()
+	a, err := t.WithContext(tx.ctx).Where(t.UserID.Eq(owner), t.State.In(models.UploadPending, models.UploadVerifying)).First()
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -106,7 +106,7 @@ func (r *repository) Reserve(ctx context.Context, a *generated.VideoUploadAttemp
 		}
 		replay := err == nil
 		if replay && (previous.Fingerprint != a.Fingerprint || previous.SetLogID != a.SetLogID || previous.SessionID != a.SessionID ||
-			previous.State != "pending" || !tx.now.Before(previous.GrantExpiresAt)) {
+			previous.State != models.UploadPending || !tx.now.Before(previous.GrantExpiresAt)) {
 			return errConflict
 		}
 		old, err := tx.target(a, limits.MaxPerUser)
@@ -131,7 +131,7 @@ func (r *repository) Reserve(ctx context.Context, a *generated.VideoUploadAttemp
 			if tx.now.Before(active.FinalizeBy) {
 				return errInProgress
 			}
-			if err := tx.settle(active, "expired"); err != nil {
+			if err := tx.settle(active, models.UploadExpired); err != nil {
 				return err
 			}
 		}
@@ -141,11 +141,11 @@ func (r *repository) Reserve(ctx context.Context, a *generated.VideoUploadAttemp
 		a.CreatedAt = tx.now
 		a.GrantExpiresAt = tx.now.Add(uploadURLTTL)
 		a.FinalizeBy = a.GrantExpiresAt.Add(finalizeGrace)
-		a.State = "pending"
+		a.State = models.UploadPending
 		if err := t.WithContext(ctx).Create(a); err != nil {
 			return err
 		}
-		return tx.record(a, a.StagingKey, "staging", a.FinalizeBy)
+		return tx.record(a, a.StagingKey, models.VideoKindStaging, a.FinalizeBy)
 	})
 	return a, err
 }
@@ -159,13 +159,13 @@ func matchesTarget(a *generated.VideoUploadAttempt, old *generated.SetVideo) boo
 
 func (tx *uploadTx) record(a *generated.VideoUploadAttempt, key, kind string, after time.Time) error {
 	return tx.q.VideoObject.WithContext(tx.ctx).Create(&generated.VideoObject{
-		StorageKey: key, AttemptID: &a.ID, Kind: kind, SizeBytes: &a.SizeBytes, State: "reserved", DeleteAfter: after,
+		StorageKey: key, AttemptID: &a.ID, Kind: kind, SizeBytes: &a.SizeBytes, State: models.VideoObjectReserved, DeleteAfter: after,
 	})
 }
 
 func (tx *uploadTx) attempt(id, owner uuid.UUID) (*generated.VideoUploadAttempt, error) {
 	t := tx.q.VideoUploadAttempt
-	return t.WithContext(tx.ctx).Where(t.ID.Eq(id), t.UserID.Eq(owner)).Clauses(clause.Locking{Strength: "UPDATE"}).First()
+	return t.WithContext(tx.ctx).Where(t.ID.Eq(id), t.UserID.Eq(owner)).Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).First()
 }
 
 func (r *repository) Claim(ctx context.Context, id, owner uuid.UUID) (*generated.VideoUploadAttempt, *generated.SetVideo, error) {
@@ -186,12 +186,12 @@ func (r *repository) Claim(ctx context.Context, id, owner uuid.UUID) (*generated
 		if err != nil {
 			return err
 		}
-		if a.State != "pending" && a.State != "verifying" {
+		if a.State != models.UploadPending && a.State != models.UploadVerifying {
 			return errConflict
 		}
 		if !tx.now.Before(a.FinalizeBy) {
 			outcome = errConflict
-			return tx.settle(a, "expired")
+			return tx.settle(a, models.UploadExpired)
 		}
 		if a.LeaseUntil != nil {
 			if tx.now.Before(*a.LeaseUntil) {
@@ -205,7 +205,7 @@ func (r *repository) Claim(ctx context.Context, id, owner uuid.UUID) (*generated
 		if a.FinalizeBy.Before(deadline) {
 			deadline = a.FinalizeBy
 		}
-		a.State = "verifying"
+		a.State = models.UploadVerifying
 		a.Generation++
 		a.LeaseUntil = &deadline
 		t := tx.q.VideoUploadAttempt
@@ -223,7 +223,7 @@ func (tx *uploadTx) checkLease(a *generated.VideoUploadAttempt) error {
 	if err != nil {
 		return err
 	}
-	if current.State != "verifying" || a.Generation != current.Generation || !tx.now.Before(*current.LeaseUntil) || !tx.now.Before(current.FinalizeBy) {
+	if current.State != models.UploadVerifying || a.Generation != current.Generation || !tx.now.Before(*current.LeaseUntil) || !tx.now.Before(current.FinalizeBy) {
 		return errConflict
 	}
 	return nil
@@ -234,7 +234,7 @@ func (r *repository) PrepareCopy(ctx context.Context, a *generated.VideoUploadAt
 		if err := tx.checkLease(a); err != nil {
 			return err
 		}
-		return tx.record(a, key, "permanent", a.LeaseUntil.Add(finalizeGrace))
+		return tx.record(a, key, models.VideoKindPermanent, a.LeaseUntil.Add(finalizeGrace))
 	})
 }
 
@@ -249,21 +249,21 @@ func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt
 		}
 		if failure != nil {
 			if errors.Is(failure, errRetry) {
-				return tx.settle(a, "pending")
+				return tx.settle(a, models.UploadPending)
 			}
-			return tx.settle(a, "failed")
+			return tx.settle(a, models.UploadFailed)
 		}
 		old, err := tx.target(a, limits.MaxPerUser)
 		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, ErrQuotaExceeded) {
 			failure = err
-			return tx.settle(a, "failed")
+			return tx.settle(a, models.UploadFailed)
 		}
 		if err != nil {
 			return err
 		}
 		if !matchesTarget(a, old) || a.SizeBytes > limits.MaxBytes {
 			failure = errConflict
-			return tx.settle(a, "failed")
+			return tx.settle(a, models.UploadFailed)
 		}
 		if old != nil {
 			if err := tx.remove(old); err != nil {
@@ -272,8 +272,8 @@ func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt
 			oldKey = old.StorageKey
 		}
 		obj := tx.q.VideoObject
-		result, err := obj.WithContext(ctx).Where(obj.StorageKey.Eq(key), obj.AttemptID.Eq(a.ID), obj.Kind.Eq("permanent"), obj.State.Eq("reserved")).
-			UpdateSimple(obj.State.Value("live"), obj.DeleteAfter.Value(tx.now))
+		result, err := obj.WithContext(ctx).Where(obj.StorageKey.Eq(key), obj.AttemptID.Eq(a.ID), obj.Kind.Eq(models.VideoKindPermanent), obj.State.Eq(models.VideoObjectReserved)).
+			UpdateSimple(obj.State.Value(models.VideoObjectLive), obj.DeleteAfter.Value(tx.now))
 		if err != nil {
 			return err
 		}
@@ -286,7 +286,7 @@ func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt
 		if err := tx.q.SetVideo.WithContext(ctx).Create(row); err != nil {
 			return err
 		}
-		return tx.settle(a, "published")
+		return tx.settle(a, models.UploadPublished)
 	})
 	if err != nil {
 		return nil, "", err
@@ -297,27 +297,27 @@ func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt
 func (tx *uploadTx) settle(a *generated.VideoUploadAttempt, state string) error {
 	t := tx.q.VideoUploadAttempt
 	changes := []field.AssignExpr{t.State.Value(state), t.LeaseUntil.Null()}
-	if state != "pending" {
+	if state != models.UploadPending {
 		changes = append(changes, t.Note.Null(), t.OriginalName.Null(), t.DurationSec.Null())
 	}
-	result, err := t.WithContext(tx.ctx).Where(t.ID.Eq(a.ID), t.Generation.Eq(a.Generation), t.State.In("pending", "verifying")).UpdateSimple(changes...)
+	result, err := t.WithContext(tx.ctx).Where(t.ID.Eq(a.ID), t.Generation.Eq(a.Generation), t.State.In(models.UploadPending, models.UploadVerifying)).UpdateSimple(changes...)
 	if err != nil {
 		return err
 	}
 	if result.RowsAffected != 1 {
 		return errConflict
 	}
-	return tx.retireReserved(a, state == "pending")
+	return tx.retireReserved(a, state == models.UploadPending)
 }
 
 func (tx *uploadTx) retireReserved(a *generated.VideoUploadAttempt, copiesOnly bool) error {
 	obj := tx.q.VideoObject
-	rows, err := obj.WithContext(tx.ctx).Where(obj.AttemptID.Eq(a.ID), obj.State.Eq("reserved")).Find()
+	rows, err := obj.WithContext(tx.ctx).Where(obj.AttemptID.Eq(a.ID), obj.State.Eq(models.VideoObjectReserved)).Find()
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if copiesOnly && row.Kind == "staging" {
+		if copiesOnly && row.Kind == models.VideoKindStaging {
 			continue
 		}
 		if err := tx.enqueue(row.StorageKey, row.DeleteAfter); err != nil {
@@ -329,7 +329,7 @@ func (tx *uploadTx) retireReserved(a *generated.VideoUploadAttempt, copiesOnly b
 
 func (tx *uploadTx) enqueue(key string, due time.Time) error {
 	obj := tx.q.VideoObject
-	result, err := obj.WithContext(tx.ctx).Where(obj.StorageKey.Eq(key), obj.State.In("live", "reserved")).UpdateSimple(obj.State.Value("retired"))
+	result, err := obj.WithContext(tx.ctx).Where(obj.StorageKey.Eq(key), obj.State.In(models.VideoObjectLive, models.VideoObjectReserved)).UpdateSimple(obj.State.Value(models.VideoObjectRetired))
 	if err != nil {
 		return err
 	}
@@ -354,9 +354,9 @@ func (r *repository) Cancel(ctx context.Context, id, owner uuid.UUID) error {
 			return err
 		}
 		switch a.State {
-		case "pending", "verifying":
-			return tx.settle(a, "canceled")
-		case "published":
+		case models.UploadPending, models.UploadVerifying:
+			return tx.settle(a, models.UploadCanceled)
+		case models.UploadPublished:
 			return errConflict
 		default:
 			return nil
@@ -377,7 +377,7 @@ func (r *repository) SoftDelete(ctx context.Context, id, owner uuid.UUID) (strin
 			return err
 		}
 		if active != nil && active.SetLogID == row.SetLogID {
-			if err := tx.settle(active, "canceled"); err != nil {
+			if err := tx.settle(active, models.UploadCanceled); err != nil {
 				return err
 			}
 		}
@@ -390,10 +390,10 @@ func (r *repository) SoftDelete(ctx context.Context, id, owner uuid.UUID) (strin
 func (r *repository) Deleted(ctx context.Context, key string) error {
 	return r.q.Transaction(func(q *query.Query) error {
 		j, o := q.VideoDeleteJob, q.VideoObject
-		if _, err := j.WithContext(ctx).Where(j.StorageKey.Eq(key), j.State.Eq("pending")).UpdateSimple(j.State.Value("done")); err != nil {
+		if _, err := j.WithContext(ctx).Where(j.StorageKey.Eq(key), j.State.Eq(models.VideoDeletePending)).UpdateSimple(j.State.Value(models.VideoDeleteDone)); err != nil {
 			return err
 		}
-		_, err := o.WithContext(ctx).Where(o.StorageKey.Eq(key), o.State.Eq("retired")).UpdateSimple(o.State.Value("deleted"))
+		_, err := o.WithContext(ctx).Where(o.StorageKey.Eq(key), o.State.Eq(models.VideoObjectRetired)).UpdateSimple(o.State.Value(models.VideoObjectDeleted))
 		return err
 	})
 }

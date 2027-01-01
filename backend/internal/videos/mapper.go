@@ -1,6 +1,7 @@
 package videos
 
 import (
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
 )
 
@@ -26,7 +27,7 @@ func attemptVideo(a *generated.VideoUploadAttempt) *generated.SetVideo {
 		ID:           a.ID,
 		SetLogID:     a.SetLogID,
 		UserID:       a.UserID,
-		Status:       "pending",
+		Status:       models.VideoPending,
 		CreatedAt:    a.CreatedAt,
 		ContentType:  &a.ContentType,
 		SizeBytes:    &a.SizeBytes,
