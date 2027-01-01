@@ -20,3 +20,18 @@ func mapVideo(v generated.SetVideo, playbackURL *string) VideoResponse {
 		ReviewedByUserID: v.ReviewedByUserID,
 	}
 }
+
+func attemptVideo(a *generated.VideoUploadAttempt) *generated.SetVideo {
+	return &generated.SetVideo{
+		ID:           a.ID,
+		SetLogID:     a.SetLogID,
+		UserID:       a.UserID,
+		Status:       "pending",
+		CreatedAt:    a.CreatedAt,
+		ContentType:  &a.ContentType,
+		SizeBytes:    &a.SizeBytes,
+		DurationSec:  a.DurationSec,
+		OriginalName: a.OriginalName,
+		Note:         a.Note,
+	}
+}

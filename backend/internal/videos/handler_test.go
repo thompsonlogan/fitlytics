@@ -34,6 +34,7 @@ func newTestHandler(svc Service) *Handler {
 }
 
 type fakeService struct {
+	cancelFn       func(context.Context, uuid.UUID, uuid.UUID) error
 	createFn       func(ctx context.Context, sessionID, setLogID, ownerID uuid.UUID, in CreateVideoUploadRequest) (*CreateVideoUploadResponse, error)
 	finalizeFn     func(ctx context.Context, videoID, ownerID uuid.UUID) (*VideoResponse, error)
 	listFn         func(ctx context.Context, sessionID, ownerID uuid.UUID) ([]VideoResponse, error)
@@ -203,5 +204,24 @@ func TestHandlerCreateUpload_QuotaProblemDetails(t *testing.T) {
 				t.Fatalf("unexpected response: %s, headers %v", w.Body, w.Header())
 			}
 		})
+	}
+}
+
+func (f *fakeService) Cancel(ctx context.Context, id, owner uuid.UUID) error {
+	return f.cancelFn(ctx, id, owner)
+}
+
+func TestCancelOwner(t *testing.T) {
+	w := httptest.NewRecorder()
+	id := uuid.New()
+	c := newCtx(w, http.MethodDelete, "", gin.Params{{Key: "attemptId", Value: id.String()}})
+	newTestHandler(&fakeService{cancelFn: func(_ context.Context, attempt, owner uuid.UUID) error {
+		if attempt != id || owner != auth.MustPrincipal(c).User.ID {
+			t.Fatal("wrong upload or owner")
+		}
+		return nil
+	}}).Cancel(c)
+	if c.Writer.Status() != http.StatusNoContent {
+		t.Fatal(c.Writer.Status())
 	}
 }

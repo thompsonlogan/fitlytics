@@ -1,0 +1,399 @@
+package videos
+
+import (
+	"context"
+	"errors"
+	"math"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gen/field"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/thompsonlogan/fitlytics/backend/internal/models"
+	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
+	"github.com/thompsonlogan/fitlytics/backend/internal/query"
+)
+
+const (
+	verificationTTL = 2 * time.Minute
+	finalizeGrace   = 15 * time.Minute
+)
+
+var (
+	errConflict   = errors.New("upload is no longer available or request ID was reused")
+	errBusy       = errors.New("upload verification in progress")
+	errInProgress = errors.New("An upload is already in progress. Finish it or wait up to 25 minutes before trying again.")
+	errRetry      = errors.New("upload could not be verified yet")
+	errPaused     = errors.New("uploads are paused")
+)
+
+type uploadTx struct {
+	ctx context.Context
+	q   *query.Query
+	now time.Time
+}
+
+func (r *repository) withOwner(ctx context.Context, owner uuid.UUID, fn func(*uploadTx) error) error {
+	return r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		// Read database time after the advisory lock wait. PostgreSQL now() predates it.
+		var now time.Time
+		if err := db.Raw("select clock_timestamp() from pg_advisory_xact_lock(hashtextextended(?::text, 0))", owner.String()).Scan(&now).Error; err != nil {
+			return err
+		}
+		return fn(&uploadTx{ctx, query.Use(db), now})
+	})
+}
+
+func (tx *uploadTx) target(a *generated.VideoUploadAttempt, limit int) (*generated.SetVideo, error) {
+	sl, se, ss := tx.q.SetLog, tx.q.SessionExercise, tx.q.Session
+	_, err := sl.WithContext(tx.ctx).
+		Join(&generated.SessionExercise{}, se.ID.EqCol(sl.SessionExerciseID)).
+		Join(&generated.Session{}, ss.ID.EqCol(se.SessionID)).
+		Where(sl.ID.Eq(a.SetLogID), sl.UserID.Eq(a.UserID), ss.ID.Eq(a.SessionID), ss.UserID.Eq(a.UserID), ss.DeletedAt.IsNull()).
+		Clauses(clause.Locking{Strength: "SHARE"}).First()
+	if err != nil {
+		return nil, err
+	}
+	v := tx.q.SetVideo
+	old, err := v.WithContext(tx.ctx).Where(v.SetLogID.Eq(a.SetLogID), v.UserID.Eq(a.UserID)).Clauses(clause.Locking{Strength: "UPDATE"}).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		old = nil
+	} else if err != nil {
+		return nil, err
+	}
+	count, err := v.WithContext(tx.ctx).Where(v.UserID.Eq(a.UserID), v.Status.Eq(models.VideoReady)).Count()
+	if err != nil {
+		return nil, err
+	}
+	if count > int64(limit) || (count == int64(limit) && old == nil) {
+		return nil, &quotaError{limit: limit, aboveLimit: count > int64(limit)}
+	}
+	return old, nil
+}
+
+func (tx *uploadTx) active(owner uuid.UUID) (*generated.VideoUploadAttempt, error) {
+	t := tx.q.VideoUploadAttempt
+	a, err := t.WithContext(tx.ctx).Where(t.UserID.Eq(owner), t.State.In("pending", "verifying")).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return a, err
+}
+
+func (tx *uploadTx) checkDaily(owner uuid.UUID, limit int) error {
+	t := tx.q.VideoUploadAttempt
+	cutoff := tx.now.Add(-24 * time.Hour)
+	rows, err := t.WithContext(tx.ctx).Select(t.CreatedAt).
+		Where(t.UserID.Eq(owner), t.CreatedAt.Gt(cutoff)).
+		Order(t.CreatedAt.Desc()).Offset(limit - 1).Limit(1).Find()
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return &quotaError{limit: limit, retryAfterSeconds: int64(math.Ceil(rows[0].CreatedAt.Sub(cutoff).Seconds()))}
+}
+
+func (r *repository) Reserve(ctx context.Context, a *generated.VideoUploadAttempt, limits Limits) (*generated.VideoUploadAttempt, error) {
+	err := r.withOwner(ctx, a.UserID, func(tx *uploadTx) error {
+		t := tx.q.VideoUploadAttempt
+		previous, err := t.WithContext(ctx).Where(t.UserID.Eq(a.UserID), t.RequestID.Eq(a.RequestID)).First()
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		replay := err == nil
+		if replay && (previous.Fingerprint != a.Fingerprint || previous.SetLogID != a.SetLogID || previous.SessionID != a.SessionID ||
+			previous.State != "pending" || !tx.now.Before(previous.GrantExpiresAt)) {
+			return errConflict
+		}
+		old, err := tx.target(a, limits.MaxPerUser)
+		if err != nil {
+			return err
+		}
+		if replay {
+			if !matchesTarget(previous, old) {
+				return errConflict
+			}
+			a = previous
+			return nil
+		}
+		if old != nil {
+			a.PreviousVideoID = &old.ID
+		}
+		active, err := tx.active(a.UserID)
+		if err != nil {
+			return err
+		}
+		if active != nil {
+			if tx.now.Before(active.FinalizeBy) {
+				return errInProgress
+			}
+			if err := tx.settle(active, "expired"); err != nil {
+				return err
+			}
+		}
+		if err := tx.checkDaily(a.UserID, limits.MaxPerDay); err != nil {
+			return err
+		}
+		a.CreatedAt = tx.now
+		a.GrantExpiresAt = tx.now.Add(uploadURLTTL)
+		a.FinalizeBy = a.GrantExpiresAt.Add(finalizeGrace)
+		a.State = "pending"
+		if err := t.WithContext(ctx).Create(a); err != nil {
+			return err
+		}
+		return tx.record(a, a.StagingKey, "staging", a.FinalizeBy)
+	})
+	return a, err
+}
+
+func matchesTarget(a *generated.VideoUploadAttempt, old *generated.SetVideo) bool {
+	if old == nil {
+		return a.PreviousVideoID == nil
+	}
+	return a.PreviousVideoID != nil && *a.PreviousVideoID == old.ID
+}
+
+func (tx *uploadTx) record(a *generated.VideoUploadAttempt, key, kind string, after time.Time) error {
+	return tx.q.VideoObject.WithContext(tx.ctx).Create(&generated.VideoObject{
+		StorageKey: key, AttemptID: &a.ID, Kind: kind, SizeBytes: &a.SizeBytes, State: "reserved", DeleteAfter: after,
+	})
+}
+
+func (tx *uploadTx) attempt(id, owner uuid.UUID) (*generated.VideoUploadAttempt, error) {
+	t := tx.q.VideoUploadAttempt
+	return t.WithContext(tx.ctx).Where(t.ID.Eq(id), t.UserID.Eq(owner)).Clauses(clause.Locking{Strength: "UPDATE"}).First()
+}
+
+func (r *repository) Claim(ctx context.Context, id, owner uuid.UUID) (*generated.VideoUploadAttempt, *generated.SetVideo, error) {
+	var a *generated.VideoUploadAttempt
+	var ready *generated.SetVideo
+	var outcome error
+	err := r.withOwner(ctx, owner, func(tx *uploadTx) error {
+		v := tx.q.SetVideo
+		row, err := v.WithContext(ctx).Where(v.ID.Eq(id), v.UserID.Eq(owner), v.Status.Eq(models.VideoReady)).First()
+		if err == nil {
+			ready = row
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		a, err = tx.attempt(id, owner)
+		if err != nil {
+			return err
+		}
+		if a.State != "pending" && a.State != "verifying" {
+			return errConflict
+		}
+		if !tx.now.Before(a.FinalizeBy) {
+			outcome = errConflict
+			return tx.settle(a, "expired")
+		}
+		if a.LeaseUntil != nil {
+			if tx.now.Before(*a.LeaseUntil) {
+				return errBusy
+			}
+			if err := tx.retireReserved(a, true); err != nil {
+				return err
+			}
+		}
+		deadline := tx.now.Add(verificationTTL)
+		if a.FinalizeBy.Before(deadline) {
+			deadline = a.FinalizeBy
+		}
+		a.State = "verifying"
+		a.Generation++
+		a.LeaseUntil = &deadline
+		t := tx.q.VideoUploadAttempt
+		_, err = t.WithContext(ctx).Where(t.ID.Eq(id)).UpdateSimple(t.State.Value(a.State), t.Generation.Value(a.Generation), t.LeaseUntil.Value(deadline))
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return a, ready, outcome
+}
+
+func (tx *uploadTx) checkLease(a *generated.VideoUploadAttempt) error {
+	current, err := tx.attempt(a.ID, a.UserID)
+	if err != nil {
+		return err
+	}
+	if current.State != "verifying" || a.Generation != current.Generation || !tx.now.Before(*current.LeaseUntil) || !tx.now.Before(current.FinalizeBy) {
+		return errConflict
+	}
+	return nil
+}
+
+func (r *repository) PrepareCopy(ctx context.Context, a *generated.VideoUploadAttempt, key string) error {
+	return r.withOwner(ctx, a.UserID, func(tx *uploadTx) error {
+		if err := tx.checkLease(a); err != nil {
+			return err
+		}
+		return tx.record(a, key, "permanent", a.LeaseUntil.Add(finalizeGrace))
+	})
+}
+
+func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt, key string, failure error, limits Limits) (*generated.SetVideo, string, error) {
+	ctx, cancel := context.WithDeadline(ctx, *a.LeaseUntil)
+	defer cancel()
+	var row *generated.SetVideo
+	var oldKey string
+	err := r.withOwner(ctx, a.UserID, func(tx *uploadTx) error {
+		if err := tx.checkLease(a); err != nil {
+			return err
+		}
+		if failure != nil {
+			if errors.Is(failure, errRetry) {
+				return tx.settle(a, "pending")
+			}
+			return tx.settle(a, "failed")
+		}
+		old, err := tx.target(a, limits.MaxPerUser)
+		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, ErrQuotaExceeded) {
+			failure = err
+			return tx.settle(a, "failed")
+		}
+		if err != nil {
+			return err
+		}
+		if !matchesTarget(a, old) || a.SizeBytes > limits.MaxBytes {
+			failure = errConflict
+			return tx.settle(a, "failed")
+		}
+		if old != nil {
+			if err := tx.remove(old); err != nil {
+				return err
+			}
+			oldKey = old.StorageKey
+		}
+		obj := tx.q.VideoObject
+		result, err := obj.WithContext(ctx).Where(obj.StorageKey.Eq(key), obj.AttemptID.Eq(a.ID), obj.Kind.Eq("permanent"), obj.State.Eq("reserved")).
+			UpdateSimple(obj.State.Value("live"), obj.DeleteAfter.Value(tx.now))
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected != 1 {
+			return errConflict
+		}
+		row = attemptVideo(a)
+		row.Status = models.VideoReady
+		row.StorageKey = key
+		if err := tx.q.SetVideo.WithContext(ctx).Create(row); err != nil {
+			return err
+		}
+		return tx.settle(a, "published")
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return row, oldKey, failure
+}
+
+func (tx *uploadTx) settle(a *generated.VideoUploadAttempt, state string) error {
+	t := tx.q.VideoUploadAttempt
+	changes := []field.AssignExpr{t.State.Value(state), t.LeaseUntil.Null()}
+	if state != "pending" {
+		changes = append(changes, t.Note.Null(), t.OriginalName.Null(), t.DurationSec.Null())
+	}
+	result, err := t.WithContext(tx.ctx).Where(t.ID.Eq(a.ID), t.Generation.Eq(a.Generation), t.State.In("pending", "verifying")).UpdateSimple(changes...)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected != 1 {
+		return errConflict
+	}
+	return tx.retireReserved(a, state == "pending")
+}
+
+func (tx *uploadTx) retireReserved(a *generated.VideoUploadAttempt, copiesOnly bool) error {
+	obj := tx.q.VideoObject
+	rows, err := obj.WithContext(tx.ctx).Where(obj.AttemptID.Eq(a.ID), obj.State.Eq("reserved")).Find()
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if copiesOnly && row.Kind == "staging" {
+			continue
+		}
+		if err := tx.enqueue(row.StorageKey, row.DeleteAfter); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (tx *uploadTx) enqueue(key string, due time.Time) error {
+	obj := tx.q.VideoObject
+	result, err := obj.WithContext(tx.ctx).Where(obj.StorageKey.Eq(key), obj.State.In("live", "reserved")).UpdateSimple(obj.State.Value("retired"))
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected != 1 {
+		return errConflict
+	}
+	return tx.q.VideoDeleteJob.WithContext(tx.ctx).Create(&generated.VideoDeleteJob{StorageKey: key, DueAt: due})
+}
+
+func (tx *uploadTx) remove(row *generated.SetVideo) error {
+	v := tx.q.SetVideo
+	if _, err := v.WithContext(tx.ctx).Where(v.ID.Eq(row.ID)).Delete(); err != nil {
+		return err
+	}
+	return tx.enqueue(row.StorageKey, tx.now)
+}
+
+func (r *repository) Cancel(ctx context.Context, id, owner uuid.UUID) error {
+	return r.withOwner(ctx, owner, func(tx *uploadTx) error {
+		a, err := tx.attempt(id, owner)
+		if err != nil {
+			return err
+		}
+		switch a.State {
+		case "pending", "verifying":
+			return tx.settle(a, "canceled")
+		case "published":
+			return errConflict
+		default:
+			return nil
+		}
+	})
+}
+
+func (r *repository) SoftDelete(ctx context.Context, id, owner uuid.UUID) (string, error) {
+	var key string
+	err := r.withOwner(ctx, owner, func(tx *uploadTx) error {
+		v := tx.q.SetVideo
+		row, err := v.WithContext(ctx).Where(v.ID.Eq(id), v.UserID.Eq(owner)).First()
+		if err != nil {
+			return err
+		}
+		active, err := tx.active(owner)
+		if err != nil {
+			return err
+		}
+		if active != nil && active.SetLogID == row.SetLogID {
+			if err := tx.settle(active, "canceled"); err != nil {
+				return err
+			}
+		}
+		key = row.StorageKey
+		return tx.remove(row)
+	})
+	return key, err
+}
+
+func (r *repository) Deleted(ctx context.Context, key string) error {
+	return r.q.Transaction(func(q *query.Query) error {
+		j, o := q.VideoDeleteJob, q.VideoObject
+		if _, err := j.WithContext(ctx).Where(j.StorageKey.Eq(key), j.State.Eq("pending")).UpdateSimple(j.State.Value("done")); err != nil {
+			return err
+		}
+		_, err := o.WithContext(ctx).Where(o.StorageKey.Eq(key), o.State.Eq("retired")).UpdateSimple(o.State.Value("deleted"))
+		return err
+	})
+}

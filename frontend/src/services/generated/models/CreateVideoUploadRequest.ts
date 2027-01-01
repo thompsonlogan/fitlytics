@@ -44,6 +44,12 @@ export interface CreateVideoUploadRequest {
      */
     note?: string;
     /**
+     * Reuse this UUID only for retries of the same upload.
+     * @type {string}
+     * @memberof CreateVideoUploadRequest
+     */
+    requestId?: string;
+    /**
      * 
      * @type {number}
      * @memberof CreateVideoUploadRequest
@@ -75,6 +81,7 @@ export function CreateVideoUploadRequestFromJSONTyped(json: any, ignoreDiscrimin
         'durationSec': json['duration_sec'] == null ? undefined : json['duration_sec'],
         'filename': json['filename'],
         'note': json['note'] == null ? undefined : json['note'],
+        'requestId': json['request_id'] == null ? undefined : json['request_id'],
         'sizeBytes': json['size_bytes'],
     };
 }
@@ -94,6 +101,7 @@ export function CreateVideoUploadRequestToJSONTyped(value?: CreateVideoUploadReq
         'duration_sec': value['durationSec'],
         'filename': value['filename'],
         'note': value['note'],
+        'request_id': value['requestId'],
         'size_bytes': value['sizeBytes'],
     };
 }

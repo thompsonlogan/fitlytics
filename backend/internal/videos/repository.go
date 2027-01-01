@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,19 +27,18 @@ type quotaError struct {
 func (e *quotaError) Error() string { return ErrQuotaExceeded.Error() }
 func (e *quotaError) Unwrap() error { return ErrQuotaExceeded }
 
-var errNoLongerPending = errors.New("video is no longer pending")
-
 type Repository interface {
 	GetSessionOwner(ctx context.Context, sessionID uuid.UUID) (uuid.UUID, error)
 	GetVideoOwner(ctx context.Context, videoID uuid.UUID) (uuid.UUID, error)
 
 	MarkReviewed(ctx context.Context, videoID, reviewerID uuid.UUID) (*generated.SetVideo, error)
 
-	VerifySetLogOwned(ctx context.Context, sessionID, setLogID, ownerID uuid.UUID) error
-	CreateUpload(ctx context.Context, ownerID uuid.UUID, row *generated.SetVideo, maxPerUser, maxPerDay int) (oldStorageKey string, err error)
-	GetOwned(ctx context.Context, videoID, ownerID uuid.UUID) (*generated.SetVideo, error)
-	MarkReady(ctx context.Context, videoID uuid.UUID, sizeBytes int64) (*generated.SetVideo, error)
-	MarkFailed(ctx context.Context, videoID uuid.UUID) error
+	Reserve(ctx context.Context, a *generated.VideoUploadAttempt, limits Limits) (*generated.VideoUploadAttempt, error)
+	Claim(ctx context.Context, id, owner uuid.UUID) (*generated.VideoUploadAttempt, *generated.SetVideo, error)
+	PrepareCopy(ctx context.Context, a *generated.VideoUploadAttempt, key string) error
+	Finish(ctx context.Context, a *generated.VideoUploadAttempt, key string, failure error, limits Limits) (*generated.SetVideo, string, error)
+	Cancel(ctx context.Context, id, owner uuid.UUID) error
+	Deleted(ctx context.Context, key string) error
 	UpdateNote(ctx context.Context, videoID, ownerID uuid.UUID, note *string) (*generated.SetVideo, error)
 	SoftDelete(ctx context.Context, videoID, ownerID uuid.UUID) (storageKey string, err error)
 	ListBySession(ctx context.Context, sessionID, ownerID uuid.UUID) ([]generated.SetVideo, error)
@@ -53,12 +51,6 @@ type repository struct {
 
 func NewRepository(db *gorm.DB) Repository {
 	return &repository{db: db, q: query.Use(db)}
-}
-
-func lockUserVideoQuota(ctx context.Context, tx *gorm.DB, ownerID uuid.UUID) error {
-	return tx.WithContext(ctx).
-		Exec("select pg_advisory_xact_lock(hashtextextended(?::text, 0))", ownerID.String()).
-		Error
 }
 
 func (r *repository) GetSessionOwner(ctx context.Context, sessionID uuid.UUID) (uuid.UUID, error) {
@@ -88,111 +80,6 @@ func (r *repository) MarkReviewed(ctx context.Context, videoID, reviewerID uuid.
 	return v.WithContext(ctx).Where(v.ID.Eq(videoID)).First()
 }
 
-func (r *repository) VerifySetLogOwned(ctx context.Context, sessionID, setLogID, ownerID uuid.UUID) error {
-	_, err := repoauth.SetLogOwnedBySession(ctx, r.q, sessionID, setLogID, ownerID)
-	return err
-}
-
-func (r *repository) CreateUpload(ctx context.Context, ownerID uuid.UUID, row *generated.SetVideo, maxPerUser, maxPerDay int) (string, error) {
-	var oldKey string
-
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := query.Use(tx)
-		sv := q.SetVideo
-
-		if err := lockUserVideoQuota(ctx, tx, ownerID); err != nil {
-			return fmt.Errorf("lock user video quota: %w", err)
-		}
-
-		var existing *generated.SetVideo
-		existing, err := sv.WithContext(ctx).Where(sv.SetLogID.Eq(row.SetLogID)).First()
-		switch {
-		case err == nil:
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			// nothing to replace
-		default:
-			return fmt.Errorf("lookup existing video: %w", err)
-		}
-
-		var usage struct {
-			Active    int
-			CheckedAt time.Time
-		}
-		err = sv.WithContext(ctx).
-			Select(sv.ID.Count().As("active"), sv.CreatedAt.Now().As("checked_at")).
-			Where(sv.UserID.Eq(ownerID), sv.Status.Neq(models.VideoFailed)).
-			Scan(&usage)
-		if err != nil {
-			return fmt.Errorf("count user videos: %w", err)
-		}
-		replacing := existing != nil && existing.Status != models.VideoFailed
-		if usage.Active > maxPerUser || (usage.Active == maxPerUser && !replacing) {
-			return &quotaError{limit: maxPerUser, aboveLimit: usage.Active > maxPerUser}
-		}
-
-		cutoff := usage.CheckedAt.Add(-24 * time.Hour)
-		attempts, err := sv.WithContext(ctx).Unscoped().
-			Select(sv.CreatedAt).
-			Where(sv.UserID.Eq(ownerID), sv.CreatedAt.Gt(cutoff)).
-			Order(sv.CreatedAt.Desc()).
-			Offset(maxPerDay - 1).Limit(1).Find()
-		if err != nil {
-			return fmt.Errorf("check daily video limit: %w", err)
-		}
-		if len(attempts) > 0 {
-			retryAfter := attempts[0].CreatedAt.Sub(cutoff)
-			return &quotaError{limit: maxPerDay, retryAfterSeconds: int64(math.Ceil(retryAfter.Seconds()))}
-		}
-
-		if existing != nil {
-			oldKey = existing.StorageKey
-			if _, derr := sv.WithContext(ctx).Where(sv.ID.Eq(existing.ID)).Delete(); derr != nil {
-				return fmt.Errorf("soft-delete existing video: %w", derr)
-			}
-		}
-
-		if err := sv.WithContext(ctx).Create(row); err != nil {
-			return fmt.Errorf("insert video: %w", err)
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	return oldKey, nil
-}
-
-func (r *repository) GetOwned(ctx context.Context, videoID, ownerID uuid.UUID) (*generated.SetVideo, error) {
-	sv := r.q.SetVideo
-	return sv.WithContext(ctx).Where(sv.ID.Eq(videoID), sv.UserID.Eq(ownerID)).First()
-}
-
-func (r *repository) MarkReady(ctx context.Context, videoID uuid.UUID, sizeBytes int64) (*generated.SetVideo, error) {
-	sv := r.q.SetVideo
-	result, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID), sv.Status.Eq(models.VideoPending)).
-		UpdateSimple(sv.Status.Value(models.VideoReady), sv.SizeBytes.Value(sizeBytes))
-	if err != nil {
-		return nil, fmt.Errorf("mark ready: %w", err)
-	}
-	if result.RowsAffected == 0 {
-		return nil, errNoLongerPending
-	}
-	return sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).First()
-}
-
-func (r *repository) MarkFailed(ctx context.Context, videoID uuid.UUID) error {
-	sv := r.q.SetVideo
-	result, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID), sv.Status.Eq(models.VideoPending)).
-		UpdateSimple(sv.Status.Value(models.VideoFailed))
-	if err != nil {
-		return fmt.Errorf("mark failed: %w", err)
-	}
-	if result.RowsAffected == 0 {
-		return errNoLongerPending
-	}
-	return nil
-}
-
 func (r *repository) UpdateNote(ctx context.Context, videoID, ownerID uuid.UUID, note *string) (*generated.SetVideo, error) {
 	sv := r.q.SetVideo
 
@@ -210,19 +97,6 @@ func (r *repository) UpdateNote(ctx context.Context, videoID, ownerID uuid.UUID,
 		return nil, fmt.Errorf("update note: %w", err)
 	}
 	return sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).First()
-}
-
-func (r *repository) SoftDelete(ctx context.Context, videoID, ownerID uuid.UUID) (string, error) {
-	sv := r.q.SetVideo
-
-	row, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID), sv.UserID.Eq(ownerID)).First()
-	if err != nil {
-		return "", err
-	}
-	if _, err := sv.WithContext(ctx).Where(sv.ID.Eq(videoID)).Delete(); err != nil {
-		return "", fmt.Errorf("soft-delete video: %w", err)
-	}
-	return row.StorageKey, nil
 }
 
 func (r *repository) ListBySession(ctx context.Context, sessionID, ownerID uuid.UUID) ([]generated.SetVideo, error) {

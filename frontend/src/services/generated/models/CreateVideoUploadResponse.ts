@@ -35,6 +35,18 @@ import {
  */
 export interface CreateVideoUploadResponse {
     /**
+     * Verification must finish before this deadline.
+     * @type {string}
+     * @memberof CreateVideoUploadResponse
+     */
+    finalizeBy?: string;
+    /**
+     * Deadline for starting the signed PUT.
+     * @type {string}
+     * @memberof CreateVideoUploadResponse
+     */
+    grantExpiresAt?: string;
+    /**
      * 
      * @type {StoragePresignedUpload}
      * @memberof CreateVideoUploadResponse
@@ -65,6 +77,8 @@ export function CreateVideoUploadResponseFromJSONTyped(json: any, ignoreDiscrimi
     }
     return {
         
+        'finalizeBy': json['finalize_by'] == null ? undefined : json['finalize_by'],
+        'grantExpiresAt': json['grant_expires_at'] == null ? undefined : json['grant_expires_at'],
         'upload': json['upload'] == null ? undefined : StoragePresignedUploadFromJSON(json['upload']),
         'video': json['video'] == null ? undefined : VideoResponseFromJSON(json['video']),
     };
@@ -81,6 +95,8 @@ export function CreateVideoUploadResponseToJSONTyped(value?: CreateVideoUploadRe
 
     return {
         
+        'finalize_by': value['finalizeBy'],
+        'grant_expires_at': value['grantExpiresAt'],
         'upload': StoragePresignedUploadToJSON(value['upload']),
         'video': VideoResponseToJSON(value['video']),
     };

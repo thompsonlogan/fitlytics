@@ -25,6 +25,12 @@ const envVar = "TEST_DATABASE_URL"
 // the URL is only used to connect. Without the variable the test is skipped.
 func New(t *testing.T) *gorm.DB {
 	t.Helper()
+	return NewWithSeed(t, 0, nil)
+}
+
+// NewWithSeed inserts fixtures immediately before a specific migration.
+func NewWithSeed(t *testing.T, beforeVersion int, seed func(*gorm.DB)) *gorm.DB {
+	t.Helper()
 
 	dsn := os.Getenv(envVar)
 	if dsn == "" {
@@ -47,11 +53,18 @@ func New(t *testing.T) *gorm.DB {
 
 	db := open(t, target.String())
 	for _, path := range migrations(t) {
+		if seed != nil && strings.HasPrefix(filepath.Base(path), fmt.Sprintf("V%d__", beforeVersion)) {
+			seed(db)
+			seed = nil
+		}
 		sql, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		exec(t, db, string(sql))
+	}
+	if seed != nil {
+		t.Fatalf("migration V%d not found", beforeVersion)
 	}
 	return db
 }

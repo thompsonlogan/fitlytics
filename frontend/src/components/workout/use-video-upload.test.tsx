@@ -277,6 +277,17 @@ describe("useVideoUpload — existing video", () => {
     expect(result.current.erroredSrc).toBe("https://r2/old")
   })
 
+  it("keeps replacement notes off the saved clip when discarding", async () => {
+    const { result } = renderUseVideoUpload(withReadyVideo())
+    act(() => result.current.onPick(pickEvent(mp4())))
+    await waitFor(() => expect(result.current.staged).toBeDefined())
+    act(() => result.current.setNoteDraft("replacement"))
+    act(() => result.current.commitNote())
+    act(() => result.current.discardStaged(0))
+    expect(result.current.noteValue).toBe("")
+    expect(updateNoteMutate).not.toHaveBeenCalled()
+  })
+
   it("saves a changed note but skips an unchanged one", async () => {
     const { result } = renderUseVideoUpload(withReadyVideo())
 

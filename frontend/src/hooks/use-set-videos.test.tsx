@@ -1,14 +1,10 @@
-import { describe, expect, it, vi } from "vitest"
-import { renderHook, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { renderHook } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
-import {
-  isAllowedVideoType,
-  sessionVideosQueryKey,
-  useUploadSetVideo,
-} from "./use-set-videos"
-import { HISTORY_QUERY_KEY } from "./use-history"
+import { isAllowedVideoType, sessionVideosQueryKey, useUploadSetVideo } from "./use-set-videos"
+import { ResponseError } from "@/services/generated/runtime"
 import { ServiceContext } from "@/services/context"
 import type { ServiceApis } from "@/services/data"
 import type { VideosApi } from "@/services/generated"
@@ -28,44 +24,110 @@ describe("use-set-videos client guards", () => {
   })
 })
 
+function setup() {
+  const client = new QueryClient()
+  const key = sessionVideosQueryKey("s1")
+  client.setQueryData(key, [{ id: "original" }])
+  const reserve = vi.fn().mockResolvedValue({
+    video: { id: "new" },
+    upload: {
+      url: "https://storage.test/staging/key",
+      headers: { "If-None-Match": "*", "Content-Type": "video/mp4", "Content-Length": "1" },
+    },
+  })
+  const finalize = vi.fn().mockResolvedValue({ id: "new", status: "ready" })
+  const cancel = vi.fn().mockResolvedValue(undefined)
+  const api: Partial<VideosApi> = {
+    apiSessionsSessionIdSetLogsSetLogIdVideosPost: reserve,
+    apiVideosVideoIdFinalizePost: finalize,
+    apiVideoUploadsAttemptIdDelete: cancel,
+  }
+  const services = { apis: { videosApi: api } as unknown as ServiceApis }
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <ServiceContext.Provider value={services}>{children}</ServiceContext.Provider>
+    </QueryClientProvider>
+  )
+  const { result } = renderHook(() => useUploadSetVideo(), { wrapper })
+  const controller = new AbortController()
+  const send = vi.fn()
+  const header = vi.fn()
+  vi.stubGlobal(
+    "XMLHttpRequest",
+    class {
+      upload = {}
+      status = 200
+      open = vi.fn()
+      setRequestHeader = header
+      onload = vi.fn()
+      onerror = vi.fn()
+      onabort = vi.fn()
+      abort() {
+        this.onabort()
+      }
+      send() {
+        if (send() === "lost") this.onerror()
+        else this.onload()
+      }
+    }
+  )
+  const run = () =>
+    result.current.mutateAsync({
+      sessionId: "s1",
+      setLogId: "l1",
+      file: new File(["x"], "a.mp4", { type: "video/mp4" }),
+      signal: controller.signal,
+    })
+  return { client, key, reserve, finalize, cancel, send, header, run, controller }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
 describe("useUploadSetVideo", () => {
-  it("invalidates the session video list even when the upload fails", async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    })
-    vi.spyOn(queryClient, "invalidateQueries")
-
-    // The reserve call returns no upload/video fields, which makes the mutation
-    // throw "upload was not reserved" before any XHR happens.
-    const fakeVideosApi: Partial<VideosApi> = {
-      apiSessionsSessionIdSetLogsSetLogIdVideosPost: () => Promise.resolve({}),
-    }
-
-    const services = {
-      apis: { videosApi: fakeVideosApi } as unknown as ServiceApis,
-    }
-
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={queryClient}>
-        <ServiceContext.Provider value={services}>{children}</ServiceContext.Provider>
-      </QueryClientProvider>
-    )
-
-    const { result } = renderHook(() => useUploadSetVideo(), { wrapper })
-
-    await expect(
-      result.current.mutateAsync({
-        sessionId: "s1",
-        setLogId: "l1",
-        file: new File(["x"], "a.mp4", { type: "video/mp4" }),
-      })
-    ).rejects.toThrow("upload was not reserved")
-
-    await waitFor(() => {
-      expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
-        queryKey: sessionVideosQueryKey("s1"),
-      })
-      expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: HISTORY_QUERY_KEY })
-    })
+  it("reuses the request ID and finalizes a lost PUT and lost API response without resending bytes", async () => {
+    vi.useFakeTimers()
+    const { reserve, send, finalize, header, run, client, key } = setup()
+    reserve.mockRejectedValueOnce(new Error("network"))
+    send.mockReturnValueOnce("lost")
+    finalize.mockRejectedValueOnce(new Error("network"))
+    const promise = run()
+    await vi.advanceTimersByTimeAsync(3000)
+    await expect(promise).resolves.toMatchObject({ id: "new" })
+    expect(reserve).toHaveBeenCalledTimes(2)
+    expect(reserve.mock.calls[0][0].body.requestId).toBeTruthy()
+    expect(reserve.mock.calls[0][0]).toEqual(reserve.mock.calls[1][0])
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(header).toHaveBeenCalledWith("If-None-Match", "*")
+    expect(header).not.toHaveBeenCalledWith("Content-Length", "1")
+    expect(finalize.mock.calls.map((call) => call[0])).toEqual([
+      { videoId: "new" },
+      { videoId: "new" },
+    ])
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+  })
+  it("cancels an aborted transfer and keeps the original clip", async () => {
+    const { controller, send, run, cancel, finalize, client, key } = setup()
+    send.mockImplementation(() => controller.abort())
+    await expect(run()).rejects.toMatchObject({ name: "AbortError" })
+    expect(cancel).toHaveBeenCalledWith({ attemptId: "new" })
+    expect(finalize).not.toHaveBeenCalled()
+    expect(client.getQueryData(key)).toEqual([{ id: "original" }])
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+  })
+  it("does not retry a quota denial", async () => {
+    const { reserve, run, send } = setup()
+    reserve.mockRejectedValue(new ResponseError(new Response(null, { status: 429 })))
+    await expect(run()).rejects.toBeInstanceOf(ResponseError)
+    expect(reserve).toHaveBeenCalledTimes(1)
+    expect(send).not.toHaveBeenCalled()
+  })
+  it("recovers a publication that won a cancellation race", async () => {
+    const { controller, send, run, cancel } = setup()
+    send.mockImplementation(() => controller.abort())
+    cancel.mockRejectedValue(new ResponseError(new Response(null, { status: 409 })))
+    await expect(run()).resolves.toMatchObject({ id: "new" })
   })
 })

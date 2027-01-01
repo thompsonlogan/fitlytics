@@ -2,6 +2,8 @@ package videos
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -31,12 +33,14 @@ var allowedContentTypes = map[string]string{
 }
 
 type Limits struct {
-	MaxBytes   int64
-	MaxPerUser int
-	MaxPerDay  int
+	UploadsEnabled bool
+	MaxBytes       int64
+	MaxPerUser     int
+	MaxPerDay      int
 }
 
 type Service interface {
+	Cancel(ctx context.Context, id, owner uuid.UUID) error
 	CreateUpload(ctx context.Context, sessionID, setLogID, ownerID uuid.UUID, in CreateVideoUploadRequest) (*CreateVideoUploadResponse, error)
 	Finalize(ctx context.Context, videoID, ownerID uuid.UUID) (*VideoResponse, error)
 	ListForSession(ctx context.Context, sessionID, ownerID uuid.UUID) ([]VideoResponse, error)
@@ -80,7 +84,10 @@ func (s *service) CreateUpload(ctx context.Context, sessionID, setLogID, ownerID
 	if err := validateUploadMetadata(in); err != nil {
 		return nil, err
 	}
-	ext, ok := allowedContentTypes[in.ContentType]
+	if !s.limits.UploadsEnabled {
+		return nil, errPaused
+	}
+	_, ok := allowedContentTypes[in.ContentType]
 	if !ok {
 		return nil, fmt.Errorf("%w: unsupported content type %q", apierr.ErrInvalidInput, in.ContentType)
 	}
@@ -91,119 +98,95 @@ func (s *service) CreateUpload(ctx context.Context, sessionID, setLogID, ownerID
 		return nil, fmt.Errorf("%w: file exceeds the %d byte limit", apierr.ErrInvalidInput, s.limits.MaxBytes)
 	}
 
-	if err := s.repo.VerifySetLogOwned(ctx, sessionID, setLogID, ownerID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, apierr.ErrNotFound
-		}
-		return nil, fmt.Errorf("verify set log ownership: %w", err)
+	requestID := uuid.New()
+	if in.RequestID != nil {
+		requestID = *in.RequestID
 	}
-
-	key := fmt.Sprintf("users/%s/set-videos/%s.%s", ownerID, uuid.New(), ext)
-	row := &generated.SetVideo{
-		ID:           uuid.New(),
+	data, err := json.Marshal(in)
+	if err != nil {
+		return nil, apierr.ErrInvalidInput
+	}
+	id := uuid.New()
+	a, err := s.repo.Reserve(ctx, &generated.VideoUploadAttempt{
+		ID:           id,
+		SessionID:    sessionID,
 		SetLogID:     setLogID,
 		UserID:       ownerID,
-		Status:       models.VideoPending,
-		StorageKey:   key,
-		ContentType:  &in.ContentType,
-		SizeBytes:    &in.SizeBytes,
-		DurationSec:  in.DurationSec,
+		RequestID:    requestID,
+		Fingerprint:  fmt.Sprintf("%x", sha256.Sum256(data)),
+		StagingKey:   fmt.Sprintf("staging/%s/%s", id, uuid.New()),
+		ContentType:  in.ContentType,
+		SizeBytes:    in.SizeBytes,
 		OriginalName: &in.Filename,
+		DurationSec:  in.DurationSec,
 		Note:         in.Note,
+	}, s.limits)
+	if err != nil {
+		return nil, uploadError(err)
 	}
-
-	upload, err := s.store.PresignPut(ctx, key, in.ContentType, in.SizeBytes, uploadURLTTL)
+	upload, err := s.store.PresignPut(ctx, a.StagingKey, a.ContentType, a.SizeBytes, a.GrantExpiresAt)
 	if err != nil {
 		return nil, fmt.Errorf("presign upload: %w", err)
 	}
+	return &CreateVideoUploadResponse{
+		Video:          mapVideo(*attemptVideo(a), nil),
+		Upload:         upload,
+		GrantExpiresAt: a.GrantExpiresAt,
+		FinalizeBy:     a.FinalizeBy,
+	}, nil
+}
 
-	oldKey, err := s.repo.CreateUpload(ctx, ownerID, row, s.limits.MaxPerUser, s.limits.MaxPerDay)
-	if err != nil {
-		if errors.Is(err, ErrQuotaExceeded) {
-			return nil, err
-		}
-		return nil, fmt.Errorf("create upload: %w", err)
+func uploadError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return apierr.ErrNotFound
 	}
+	return err
+}
 
-	// Purge the replaced object outside the DB transaction. Best-effort: a leaked
-	// object is recoverable, but the row swap has already committed.
-	if oldKey != "" {
-		if derr := s.store.Delete(ctx, oldKey); derr != nil {
-			s.log.WarnContext(ctx, "failed to delete replaced video object", slog.String("key", oldKey), slog.Any("error", derr))
-		}
-	}
-
-	return &CreateVideoUploadResponse{Video: mapVideo(*row, nil), Upload: upload}, nil
+func (s *service) Cancel(ctx context.Context, id, owner uuid.UUID) error {
+	return uploadError(s.repo.Cancel(ctx, id, owner))
 }
 
 func (s *service) Finalize(ctx context.Context, videoID, ownerID uuid.UUID) (*VideoResponse, error) {
-	row, err := s.repo.GetOwned(ctx, videoID, ownerID)
+	a, row, err := s.repo.Claim(ctx, videoID, ownerID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, apierr.ErrNotFound
+		return nil, uploadError(err)
+	}
+	if row == nil {
+		key, verificationErr := s.verifyAndCopy(ctx, a)
+		var oldKey string
+		row, oldKey, err = s.repo.Finish(ctx, a, key, verificationErr, s.limits)
+		if err != nil {
+			return nil, uploadError(err)
 		}
-		return nil, fmt.Errorf("get video: %w", err)
-	}
-
-	if row.Status != models.VideoPending {
-		return s.finalizedVideo(ctx, row)
-	}
-
-	updated, err := s.verifyPending(ctx, row)
-	if errors.Is(err, errNoLongerPending) {
-		updated, err = s.repo.GetOwned(ctx, videoID, ownerID)
-	}
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apierr.ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return s.finalizedVideo(ctx, updated)
-}
-
-func (s *service) finalizedVideo(ctx context.Context, row *generated.SetVideo) (*VideoResponse, error) {
-	if row.Status != models.VideoReady {
-		return nil, fmt.Errorf("%w: upload is no longer pending", apierr.ErrInvalidInput)
+		if oldKey != "" {
+			s.purge(ctx, oldKey)
+		}
 	}
 	return ptr(mapVideo(*row, s.playbackURL(ctx, row.StorageKey))), nil
 }
 
-func (s *service) verifyPending(ctx context.Context, row *generated.SetVideo) (*generated.SetVideo, error) {
-	head, err := s.store.Head(ctx, row.StorageKey)
+func (s *service) verifyAndCopy(ctx context.Context, a *generated.VideoUploadAttempt) (string, error) {
+	ctx, cancel := context.WithDeadline(ctx, *a.LeaseUntil)
+	defer cancel()
+	head, err := s.store.Head(ctx, a.StagingKey)
 	if err != nil {
-		if errors.Is(err, storage.ErrNotFound) {
-			if err := s.repo.MarkFailed(ctx, row.ID); err != nil {
-				return nil, err
-			}
-			return nil, fmt.Errorf("%w: upload not found in storage", apierr.ErrInvalidInput)
+		return "", errRetry
+	}
+	if head.SizeBytes != a.SizeBytes || head.ContentType == "" || head.ContentType != a.ContentType || strings.TrimSpace(head.ETag) == "" {
+		return "", fmt.Errorf("%w: uploaded video does not match the reservation", apierr.ErrInvalidInput)
+	}
+	key := fmt.Sprintf("videos/%s/%s.%s", a.ID, uuid.New(), allowedContentTypes[a.ContentType])
+	if err := s.repo.PrepareCopy(ctx, a, key); err != nil {
+		return "", err
+	}
+	if err := s.store.Copy(ctx, a.StagingKey, key, head.ETag); err != nil {
+		if errors.Is(err, storage.ErrSourceChanged) {
+			return "", fmt.Errorf("%w: uploaded video changed", apierr.ErrInvalidInput)
 		}
-		// A transient storage error leaves the reservation available for retry.
-		return nil, fmt.Errorf("head upload: %w", err)
+		return "", errRetry
 	}
-
-	var reason string
-	switch {
-	case head.SizeBytes > s.limits.MaxBytes:
-		reason = "uploaded file exceeds the size limit"
-	case row.SizeBytes != nil && *row.SizeBytes != head.SizeBytes:
-		reason = "upload did not complete (size mismatch); please try again"
-	case row.ContentType != nil && head.ContentType != "" && head.ContentType != *row.ContentType:
-		reason = "uploaded file type does not match the reserved type"
-	default:
-		return s.repo.MarkReady(ctx, row.ID, head.SizeBytes)
-	}
-
-	// Only the request that actually failed this pending row may delete its
-	// object. A concurrent success must never lose the video it just published.
-	if err := s.repo.MarkFailed(ctx, row.ID); err != nil {
-		return nil, err
-	}
-	s.log.WarnContext(ctx, "video upload rejected", slog.String("key", row.StorageKey), slog.String("reason", reason))
-	if err := s.store.Delete(ctx, row.StorageKey); err != nil {
-		s.log.WarnContext(ctx, "failed to delete rejected video object", slog.String("key", row.StorageKey), slog.Any("error", err))
-	}
-	return nil, fmt.Errorf("%w: %s", apierr.ErrInvalidInput, reason)
+	return key, nil
 }
 
 func (s *service) ListForSession(ctx context.Context, sessionID, ownerID uuid.UUID) ([]VideoResponse, error) {
@@ -267,10 +250,18 @@ func (s *service) Delete(ctx context.Context, videoID, ownerID uuid.UUID) error 
 		}
 		return fmt.Errorf("delete video: %w", err)
 	}
-	if derr := s.store.Delete(ctx, key); derr != nil {
-		s.log.WarnContext(ctx, "failed to delete video object", slog.String("key", key), slog.Any("error", derr))
-	}
+	s.purge(ctx, key)
 	return nil
+}
+
+func (s *service) purge(ctx context.Context, key string) {
+	if err := s.store.Delete(ctx, key); err != nil {
+		s.log.WarnContext(ctx, "video deletion queued for retry")
+		return
+	}
+	if err := s.repo.Deleted(ctx, key); err != nil {
+		s.log.WarnContext(ctx, "video deletion acknowledgement failed")
+	}
 }
 
 func (s *service) playbackURL(ctx context.Context, key string) *string {

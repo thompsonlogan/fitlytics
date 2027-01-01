@@ -26,6 +26,7 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("AUTH_BYPASS_USER_ID", "")
 	t.Setenv("WORKOS_JWKS_URL", "")
 	t.Setenv("WORKOS_JWT_ISSUER", "")
+	t.Setenv("VIDEO_UPLOADS_ENABLED", "")
 	t.Setenv("MAX_VIDEO_BYTES", "")
 	t.Setenv("MAX_VIDEOS_PER_USER", "")
 	t.Setenv("MAX_VIDEOS_PER_DAY", "")
@@ -221,5 +222,22 @@ func TestLoadAppliesValidOverrides(t *testing.T) {
 	}
 	if cfg.JWKSURL != "https://example.test/jwks" || cfg.JWTIssuer != "https://example.test/issuer" {
 		t.Fatalf("unexpected WorkOS URL overrides: %+v", cfg)
+	}
+}
+
+func TestUploadSwitch(t *testing.T) {
+	setRequiredEnv(t)
+	cfg, err := Load()
+	if err != nil || cfg.VideoUploadsEnabled {
+		t.Fatal("uploads must default off", err)
+	}
+	t.Setenv("VIDEO_UPLOADS_ENABLED", "true")
+	cfg, err = Load()
+	if err != nil || !cfg.VideoUploadsEnabled {
+		t.Fatal("explicit enable failed", err)
+	}
+	t.Setenv("VIDEO_UPLOADS_ENABLED", "typo")
+	if _, err := Load(); err == nil {
+		t.Fatal("accepted invalid upload switch")
 	}
 }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { isResponseError, readApiProblem } from "@/services/api-error"
 import { refreshHistory } from "@/hooks/use-history"
 import { useServices } from "@/services/context"
 import {
@@ -13,12 +14,11 @@ import {
 // dropzone caption — the server enforces the real limits regardless.
 export const MAX_VIDEO_BYTES = Number(import.meta.env.VITE_MAX_VIDEO_BYTES)
 
-export const ALLOWED_VIDEO_TYPES: readonly string[] = import.meta.env.VITE_ALLOWED_VIDEO_TYPES.split(
-  ","
-).flatMap((t) => {
-  const trimmed = t.trim()
-  return trimmed ? [trimmed] : []
-})
+export const ALLOWED_VIDEO_TYPES: readonly string[] =
+  import.meta.env.VITE_ALLOWED_VIDEO_TYPES.split(",").flatMap((t) => {
+    const trimmed = t.trim()
+    return trimmed ? [trimmed] : []
+  })
 
 export function isAllowedVideoType(type: string, allowed?: string[]): boolean {
   return (allowed ?? (ALLOWED_VIDEO_TYPES as readonly string[])).includes(type)
@@ -26,8 +26,7 @@ export function isAllowedVideoType(type: string, allowed?: string[]): boolean {
 
 // sessionVideosQueryKey scopes the per-session video list. Exported so callers
 // can invalidate it after a mutation.
-export const sessionVideosQueryKey = (sessionId: string) =>
-  ["session-videos", sessionId] as const
+export const sessionVideosQueryKey = (sessionId: string) => ["session-videos", sessionId] as const
 
 // useSessionVideos loads every video attached to the session's sets in one
 // request. Returns [] until a session exists. Videos rarely change outside the
@@ -44,9 +43,6 @@ export function useSessionVideos(sessionId: string | undefined) {
   })
 }
 
-// Headers the browser sets itself and forbids scripts from setting. The signed
-// upload only needs Content-Type from us; Content-Length is applied by the
-// browser from the blob (and already matches the size we presigned with).
 const FORBIDDEN_UPLOAD_HEADERS = new Set(["content-length", "host"])
 
 // putToStorage performs the direct browser→R2 upload via XHR (fetch can't
@@ -55,6 +51,7 @@ const FORBIDDEN_UPLOAD_HEADERS = new Set(["content-length", "host"])
 function putToStorage(
   upload: StoragePresignedUpload,
   file: File,
+  signal?: AbortSignal,
   onProgress?: (fraction: number) => void
 ): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -71,6 +68,13 @@ function putToStorage(
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total)
     }
+    const abort = () => xhr.abort()
+    signal?.throwIfAborted()
+    signal?.addEventListener("abort", abort, { once: true })
+    xhr.onloadend = () => signal?.removeEventListener("abort", abort)
+    xhr.timeout = 10 * 60 * 1000
+    xhr.onabort = () => reject(new DOMException("Upload canceled", "AbortError"))
+    xhr.ontimeout = () => reject(new Error("Upload timed out"))
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve()
       else reject(new Error(`upload failed with status ${xhr.status}`))
@@ -87,14 +91,34 @@ export type UploadSetVideoVars = {
   sessionId: string
   setLogId: string
   file: File
+  signal?: AbortSignal
   durationSec?: number
   note?: string
   onProgress?: (fraction: number) => void
 }
 
-// useUploadSetVideo runs the full upload lifecycle as one mutation:
-// reserve (create) → direct PUT to storage → finalize. On success the session
-// video list is invalidated so the table indicator + dialog reflect the new clip.
+async function retryUploadStep<T>(
+  action: () => Promise<T>,
+  signal?: AbortSignal,
+  finalize = false
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted()
+    try {
+      return await action()
+    } catch (error) {
+      if (attempt === 2) throw error
+      if (isResponseError(error)) {
+        const problem = await readApiProblem(error)
+        if (problem?.type === "urn:fitlytics:uploads-paused") throw error
+        const busy = finalize && problem?.type === "urn:fitlytics:retry-finalize"
+        if (!busy && error.response.status < 500) throw error
+      }
+      await new Promise((resolve) => setTimeout(resolve, finalize ? 2000 : 500))
+    }
+  }
+}
+
 export function useUploadSetVideo() {
   const { videosApi } = useServices()
   const queryClient = useQueryClient()
@@ -102,30 +126,47 @@ export function useUploadSetVideo() {
   return useMutation({
     retry: false,
     mutationFn: async (vars: UploadSetVideoVars): Promise<VideoResponse> => {
-      const created: CreateVideoUploadResponse =
-        await videosApi.apiSessionsSessionIdSetLogsSetLogIdVideosPost({
-          sessionId: vars.sessionId,
-          setLogId: vars.setLogId,
-          body: {
-            filename: vars.file.name,
-            contentType: vars.file.type,
-            sizeBytes: vars.file.size,
-            durationSec: vars.durationSec,
-            note: vars.note,
-          },
+      const requestId = crypto.randomUUID()
+      const created: CreateVideoUploadResponse = await retryUploadStep(
+        () =>
+          videosApi.apiSessionsSessionIdSetLogsSetLogIdVideosPost({
+            sessionId: vars.sessionId,
+            setLogId: vars.setLogId,
+            body: {
+              requestId,
+              filename: vars.file.name,
+              contentType: vars.file.type,
+              sizeBytes: vars.file.size,
+              durationSec: vars.durationSec,
+              note: vars.note,
+            },
+          }),
+        vars.signal
+      )
+      const videoId = created.video?.id
+      if (!created.upload || !videoId) throw new Error("upload was not reserved")
+      try {
+        // A lost PUT response can still mean the bytes arrived. Only retry verification.
+        await putToStorage(created.upload, vars.file, vars.signal, vars.onProgress).catch(() => {
+          vars.signal?.throwIfAborted()
         })
-
-      if (!created.upload || !created.video?.id) {
-        throw new Error("upload was not reserved")
+        return await retryUploadStep(
+          () => videosApi.apiVideosVideoIdFinalizePost({ videoId }, { signal: vars.signal }),
+          vars.signal,
+          true
+        )
+      } catch (error) {
+        try {
+          await videosApi.apiVideoUploadsAttemptIdDelete({ attemptId: videoId })
+        } catch (cancelError) {
+          if (isResponseError(cancelError) && cancelError.response.status === 409) {
+            return videosApi.apiVideosVideoIdFinalizePost({ videoId })
+          }
+        }
+        throw error
       }
-
-      await putToStorage(created.upload, vars.file, vars.onProgress)
-
-      return videosApi.apiVideosVideoIdFinalizePost({ videoId: created.video.id })
     },
-    // Reserving an upload replaces the previous video server-side before the
-    // bytes move, so the list must be refetched even when the upload fails.
-    onSettled: (_data, _error, vars) => {
+    onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: sessionVideosQueryKey(vars.sessionId) })
       refreshHistory(queryClient)
     },

@@ -19,6 +19,11 @@ import { type SetLogResponse, type VideoResponse } from "@/services/generated"
 async function uploadErrorMessage(err: unknown): Promise<string> {
   if (isResponseError(err)) {
     const problem = await readApiProblem(err)
+    if (problem?.type === "urn:fitlytics:uploads-paused")
+      return "Video uploads are temporarily paused."
+    if (problem?.type === "urn:fitlytics:retry-finalize")
+      return "Couldn’t verify this upload. Please try again."
+    if (err.response.status === 409) return problem?.detail || "This upload is no longer available."
     if (err.response.status === 429) {
       if (problem?.type === "urn:fitlytics:video-slots") {
         return problem.detail || "Video slots are full. Replace or delete a clip."
@@ -98,6 +103,8 @@ export function useVideoUpload({
   const queryClient = useQueryClient()
   const refreshedIdsRef = useRef<Set<string>>(new Set())
 
+  const activeUpload = useRef<AbortController | null>(null)
+  const cancelUpload = () => activeUpload.current?.abort()
   const upload = useUploadSetVideo()
   const remove = useDeleteSetVideo()
   const updateNote = useUpdateVideoNote()
@@ -116,7 +123,7 @@ export function useVideoUpload({
   const isUploading = uploadingSet === setIdx
   const isReady = currentVideo?.status === "ready"
 
-  const noteValue = noteDrafts[setIdx] ?? currentVideo?.note ?? ""
+  const noteValue = noteDrafts[setIdx] ?? (staged ? "" : (currentVideo?.note ?? ""))
 
   // Saved-clip URLs are presigned and can expire while a dialog stays open.
   // Try one list refetch per video id before surfacing the codec warning.
@@ -153,6 +160,11 @@ export function useVideoUpload({
   }
 
   function discardStaged(idx: number) {
+    setNoteDrafts((prev) => {
+      const next = { ...prev }
+      delete next[idx]
+      return next
+    })
     setStagedBySet((prev) => {
       const existing = prev[idx]
       if (!existing) return prev
@@ -168,18 +180,20 @@ export function useVideoUpload({
   async function confirmUpload() {
     const idx = setIdx
     const stagedFile = stagedBySet[idx]
-    if (!stagedFile) return
-
-    const resolved = await ensureSetLog(idx)
-    if (!resolved) {
-      toast.error("Couldn't prepare the set for upload.")
-      return
-    }
-
+    if (!stagedFile || activeUpload.current) return
+    const controller = new AbortController()
+    activeUpload.current = controller
     setUploadingSet(idx)
     setProgress(0)
     try {
+      const resolved = await ensureSetLog(idx)
+      if (!resolved) {
+        toast.error("Couldn't prepare the set for upload.")
+        return
+      }
+      controller.signal.throwIfAborted()
       await upload.mutateAsync({
+        signal: controller.signal,
         sessionId: resolved.sessionId,
         setLogId: resolved.setLogId,
         file: stagedFile.file,
@@ -189,8 +203,9 @@ export function useVideoUpload({
       })
       discardStaged(idx)
     } catch (err) {
-      toast.error(await uploadErrorMessage(err))
+      if (!controller.signal.aborted) toast.error(await uploadErrorMessage(err))
     } finally {
+      activeUpload.current = null
       setUploadingSet(null)
     }
   }
@@ -210,6 +225,8 @@ export function useVideoUpload({
   // Closing the dialog drops any un-uploaded picks and frees their object URLs.
   function handleOpenChange(next: boolean) {
     if (!next) {
+      cancelUpload()
+      setNoteDrafts({})
       setStagedBySet((prev) => {
         for (const s of Object.values(prev)) URL.revokeObjectURL(s.url)
         return {}
@@ -234,6 +251,7 @@ export function useVideoUpload({
   const setNoteDraft = (value: string) => setNoteDrafts((prev) => ({ ...prev, [setIdx]: value }))
 
   function commitNote() {
+    if (staged) return
     const draft = noteDrafts[setIdx]
     if (draft == null || !currentVideo?.id || !sessionId) return
     if (draft === (currentVideo.note ?? "")) return
@@ -266,6 +284,7 @@ export function useVideoUpload({
     handleOpenChange,
     handleRemove,
     confirmUpload,
+    cancelUpload,
     discardStaged,
     removing: remove.isPending,
     submitting: upload.isPending,
