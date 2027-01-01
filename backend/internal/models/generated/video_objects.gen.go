@@ -14,14 +14,15 @@ const TableNameVideoObject = "video_objects"
 
 // VideoObject mapped from table <video_objects>
 type VideoObject struct {
-	StorageKey  string     `gorm:"column:storage_key;type:text;primaryKey" json:"storage_key"`
-	AttemptID   *uuid.UUID `gorm:"column:attempt_id;type:uuid" json:"attempt_id"`
-	Kind        string     `gorm:"column:kind;type:text;not null" json:"kind"`
-	SizeBytes   *int64     `gorm:"column:size_bytes;type:bigint" json:"size_bytes"`
-	State       string     `gorm:"column:state;type:text;not null" json:"state"`
-	DeleteAfter time.Time  `gorm:"column:delete_after;type:timestamp with time zone;not null" json:"delete_after"`
-	CreatedAt   time.Time  `gorm:"column:created_at;type:timestamp with time zone;not null;default:now()" json:"created_at"`
-	UpdatedAt   time.Time  `gorm:"column:updated_at;type:timestamp with time zone;not null;default:now()" json:"updated_at"`
+	StorageKey    string     `gorm:"column:storage_key;type:text;primaryKey" json:"storage_key"`
+	AttemptID     *uuid.UUID `gorm:"column:attempt_id;type:uuid" json:"attempt_id"`
+	Kind          string     `gorm:"column:kind;type:text;not null" json:"kind"`
+	SizeBytes     *int64     `gorm:"column:size_bytes;type:bigint" json:"size_bytes"`
+	State         string     `gorm:"column:state;type:text;not null" json:"state"`
+	DeleteAfter   time.Time  `gorm:"column:delete_after;type:timestamp with time zone;not null" json:"delete_after"`
+	CreatedAt     time.Time  `gorm:"column:created_at;type:timestamp with time zone;not null;default:now()" json:"created_at"`
+	UpdatedAt     time.Time  `gorm:"column:updated_at;type:timestamp with time zone;not null;default:now()" json:"updated_at"`
+	LegacyOwnerID *uuid.UUID `gorm:"column:legacy_owner_id;type:uuid" json:"legacy_owner_id"`
 }
 
 // TableName VideoObject's table name

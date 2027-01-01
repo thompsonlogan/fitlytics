@@ -36,11 +36,10 @@ type Repository interface {
 	Reserve(ctx context.Context, a *generated.VideoUploadAttempt, limits Limits, replacePending *uuid.UUID) (*generated.VideoUploadAttempt, error)
 	Claim(ctx context.Context, id, owner uuid.UUID) (*generated.VideoUploadAttempt, *generated.SetVideo, error)
 	PrepareCopy(ctx context.Context, a *generated.VideoUploadAttempt, key string) error
-	Finish(ctx context.Context, a *generated.VideoUploadAttempt, key string, failure error, limits Limits) (*generated.SetVideo, string, error)
+	Finish(ctx context.Context, a *generated.VideoUploadAttempt, key string, failure error, limits Limits) (*generated.SetVideo, error)
 	Cancel(ctx context.Context, id, owner uuid.UUID) error
-	Deleted(ctx context.Context, key string) error
 	UpdateNote(ctx context.Context, videoID, ownerID uuid.UUID, note *string) (*generated.SetVideo, error)
-	SoftDelete(ctx context.Context, videoID, ownerID uuid.UUID) (storageKey string, err error)
+	SoftDelete(ctx context.Context, videoID, ownerID uuid.UUID) error
 	ListBySession(ctx context.Context, sessionID, ownerID uuid.UUID) ([]generated.SetVideo, error)
 }
 

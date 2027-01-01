@@ -169,3 +169,58 @@ Handler (HTTP) → Service (business logic) → Repository (data access)
 - Services orchestrate and map between models and DTOs
 - Repositories own GORM queries and preload chains
 - Navigation fields (e.g. `Program.Weeks`) use GORM `Preload()`, not eager loading
+
+## Video cleanup (Flyway V5)
+
+Use a separate private R2 bucket per environment. Scope the API token to
+list, read, copy, write and delete in that bucket. The only disposable
+prefix in **each** bucket is `staging/` (example `staging/{attempt}/{uuid}`).
+Set one-day lifecycle expiration only there. Test that `videos/{attempt}/{uuid}.mp4`
+and `users/{owner}/set-videos/{uuid}.mov` do not match. Expiration does not
+settle a database reservation.
+
+The API always queues removal in the same transaction as deletion or
+replacement. Physical removal waits for the worker. Keep job and attempt
+history for retries, reconciliation and rolling quotas. Settling an attempt
+clears its original name, note and duration. Quarantined objects still
+consume storage. Keep object keys, filenames and signed URLs out of logs.
+
+| Backend runtime variable | Default | Usage |
+| --- | --- | --- |
+| `VIDEO_CLEANUP_ENABLED` | `false` | Run on one API replica first. |
+| `VIDEO_CLEANUP_DRY_RUN` | `true` | Only write inventory checkpoints and findings. |
+| `VIDEO_CLEANUP_INTERVAL` | `1m` | Poll interval, 1s to 1h. |
+| `VIDEO_CLEANUP_CONCURRENCY` | `2` | Concurrent deletes per replica, 1 to 8. |
+| `VIDEO_CLEANUP_APPROVED_RUN` | unset | Reviewed clean run UUID required for deletion. |
+
+1. Enable in dry run. Each replica requires a fresh full scan on startup.
+   The runner lists the dedicated bucket one page per poll and repeats
+   daily. Allow extra polls for a resumed checkpoint. Review these queries
+   privately with the `fitlytics` search path.
+
+   ```sql
+   select id, target, started_at, completed_at, listed, anomalies, stuck, failure
+   from video_inventory_runs order by started_at desc limit 5;
+   select run_id, finding, count(*) from video_inventory_items
+   where finding is not null group by run_id, finding;
+   select state, last_failure, count(*), min(due_at), max(attempts)
+   from video_delete_jobs group by state, last_failure;
+   ```
+
+2. Check the environment, endpoint, bucket, completion, plausible count,
+   zero anomalies, findings and due jobs. Investigate missing or resized
+   clips without removing history. Unknown keys stay untouched. Two complete
+   sightings at least a day apart flag them for manual review. Inspect legacy
+   records separately. Never authorize a prefix delete.
+3. In an isolated staging bucket with disposable data, set the reviewed
+   UUID, disable dry run and restart. Test abandonment, replacement and
+   deletion, then restart during cleanup. Verify the old object disappears,
+   the job reaches `done`, the live clip plays and a slot is reusable.
+   Repeat dry-run review with the production bucket's own UUID before enabling
+   there. A new anomaly requires a new clean approval. Incomplete inventories
+   block deletes. More than 25 late arrivals in one report also block deletes.
+4. Monitor due jobs and stuck counts. Each poll handles up to 25 jobs per
+   replica. Claims expire after one minute. Check permission failures against
+   a disposable object and pause the worker until permissions are verified.
+   Eight failures quarantine a job. Investigate the key and references before
+   any manual retry. Keep cleanup disabled during [restores](../database/BACKUPS.md).

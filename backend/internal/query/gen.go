@@ -36,6 +36,8 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		SetVideo:           newSetVideo(db, opts...),
 		User:               newUser(db, opts...),
 		VideoDeleteJob:     newVideoDeleteJob(db, opts...),
+		VideoInventoryItem: newVideoInventoryItem(db, opts...),
+		VideoInventoryRun:  newVideoInventoryRun(db, opts...),
 		VideoObject:        newVideoObject(db, opts...),
 		VideoUploadAttempt: newVideoUploadAttempt(db, opts...),
 	}
@@ -62,6 +64,8 @@ type Query struct {
 	SetVideo           setVideo
 	User               user
 	VideoDeleteJob     videoDeleteJob
+	VideoInventoryItem videoInventoryItem
+	VideoInventoryRun  videoInventoryRun
 	VideoObject        videoObject
 	VideoUploadAttempt videoUploadAttempt
 }
@@ -89,6 +93,8 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		SetVideo:           q.SetVideo.clone(db),
 		User:               q.User.clone(db),
 		VideoDeleteJob:     q.VideoDeleteJob.clone(db),
+		VideoInventoryItem: q.VideoInventoryItem.clone(db),
+		VideoInventoryRun:  q.VideoInventoryRun.clone(db),
 		VideoObject:        q.VideoObject.clone(db),
 		VideoUploadAttempt: q.VideoUploadAttempt.clone(db),
 	}
@@ -123,6 +129,8 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		SetVideo:           q.SetVideo.replaceDB(db),
 		User:               q.User.replaceDB(db),
 		VideoDeleteJob:     q.VideoDeleteJob.replaceDB(db),
+		VideoInventoryItem: q.VideoInventoryItem.replaceDB(db),
+		VideoInventoryRun:  q.VideoInventoryRun.replaceDB(db),
 		VideoObject:        q.VideoObject.replaceDB(db),
 		VideoUploadAttempt: q.VideoUploadAttempt.replaceDB(db),
 	}
@@ -147,6 +155,8 @@ type queryCtx struct {
 	SetVideo           *setVideoDo
 	User               *userDo
 	VideoDeleteJob     *videoDeleteJobDo
+	VideoInventoryItem *videoInventoryItemDo
+	VideoInventoryRun  *videoInventoryRunDo
 	VideoObject        *videoObjectDo
 	VideoUploadAttempt *videoUploadAttemptDo
 }
@@ -171,6 +181,8 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		SetVideo:           q.SetVideo.WithContext(ctx),
 		User:               q.User.WithContext(ctx),
 		VideoDeleteJob:     q.VideoDeleteJob.WithContext(ctx),
+		VideoInventoryItem: q.VideoInventoryItem.WithContext(ctx),
+		VideoInventoryRun:  q.VideoInventoryRun.WithContext(ctx),
 		VideoObject:        q.VideoObject.WithContext(ctx),
 		VideoUploadAttempt: q.VideoUploadAttempt.WithContext(ctx),
 	}

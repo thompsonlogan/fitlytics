@@ -253,11 +253,10 @@ func (r *repository) PrepareCopy(ctx context.Context, a *generated.VideoUploadAt
 	})
 }
 
-func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt, key string, failure error, limits Limits) (*generated.SetVideo, string, error) {
+func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt, key string, failure error, limits Limits) (*generated.SetVideo, error) {
 	ctx, cancel := context.WithDeadline(ctx, *a.LeaseUntil)
 	defer cancel()
 	var row *generated.SetVideo
-	var oldKey string
 	err := r.withOwner(ctx, a.UserID, func(tx *uploadTx) error {
 		if err := tx.checkLease(a); err != nil {
 			return err
@@ -284,7 +283,6 @@ func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt
 			if err := tx.remove(old); err != nil {
 				return err
 			}
-			oldKey = old.StorageKey
 		}
 		obj := tx.q.VideoObject
 		result, err := obj.WithContext(ctx).Where(obj.StorageKey.Eq(key), obj.AttemptID.Eq(a.ID), obj.Kind.Eq(models.VideoKindPermanent), obj.State.Eq(models.VideoObjectReserved)).
@@ -304,9 +302,9 @@ func (r *repository) Finish(ctx context.Context, a *generated.VideoUploadAttempt
 		return tx.settle(a, models.UploadPublished)
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return row, oldKey, failure
+	return row, failure
 }
 
 func (tx *uploadTx) settle(a *generated.VideoUploadAttempt, state string) error {
@@ -359,7 +357,7 @@ func (tx *uploadTx) remove(row *generated.SetVideo) error {
 	if _, err := v.WithContext(tx.ctx).Where(v.ID.Eq(row.ID)).Delete(); err != nil {
 		return err
 	}
-	return tx.enqueue(row.StorageKey, tx.now)
+	return nil
 }
 
 func (r *repository) Cancel(ctx context.Context, id, owner uuid.UUID) error {
@@ -379,9 +377,8 @@ func (r *repository) Cancel(ctx context.Context, id, owner uuid.UUID) error {
 	})
 }
 
-func (r *repository) SoftDelete(ctx context.Context, id, owner uuid.UUID) (string, error) {
-	var key string
-	err := r.withOwner(ctx, owner, func(tx *uploadTx) error {
+func (r *repository) SoftDelete(ctx context.Context, id, owner uuid.UUID) error {
+	return r.withOwner(ctx, owner, func(tx *uploadTx) error {
 		v := tx.q.SetVideo
 		row, err := v.WithContext(ctx).Where(v.ID.Eq(id), v.UserID.Eq(owner)).First()
 		if err != nil {
@@ -396,19 +393,6 @@ func (r *repository) SoftDelete(ctx context.Context, id, owner uuid.UUID) (strin
 				return err
 			}
 		}
-		key = row.StorageKey
 		return tx.remove(row)
-	})
-	return key, err
-}
-
-func (r *repository) Deleted(ctx context.Context, key string) error {
-	return r.q.Transaction(func(q *query.Query) error {
-		j, o := q.VideoDeleteJob, q.VideoObject
-		if _, err := j.WithContext(ctx).Where(j.StorageKey.Eq(key), j.State.Eq(models.VideoDeletePending)).UpdateSimple(j.State.Value(models.VideoDeleteDone)); err != nil {
-			return err
-		}
-		_, err := o.WithContext(ctx).Where(o.StorageKey.Eq(key), o.State.Eq(models.VideoObjectRetired)).UpdateSimple(o.State.Value(models.VideoObjectDeleted))
-		return err
 	})
 }

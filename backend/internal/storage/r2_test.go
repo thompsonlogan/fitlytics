@@ -86,3 +86,45 @@ func TestCopyUsesVerifiedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInventoryPaginationAndPermission(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(403)
+			_, _ = io.WriteString(w, "<Error><Code>AccessDenied</Code></Error>")
+			return
+		}
+		q := r.URL.Query()
+		if q.Get("prefix") != "staging/" || q.Get("list-type") != "2" {
+			t.Error("wrong prefix or operation")
+		}
+		switch q.Get("continuation-token") {
+		case "":
+			_, _ = io.WriteString(w, "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>second</NextContinuationToken><Contents><Key>staging/one</Key><Size>17</Size></Contents></ListBucketResult>")
+		case "second":
+			_, _ = io.WriteString(w, "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>")
+		default:
+			_, _ = io.WriteString(w, "<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>")
+		}
+	}))
+	defer server.Close()
+	store, err := NewR2Store(R2Config{server.URL, "private", "test", "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := store.List(t.Context(), "staging/", "")
+	if err != nil || page.Next != "second" || len(page.Objects) != 1 || page.Objects[0].Size != 17 {
+		t.Fatal(page, err)
+	}
+	last, err := store.List(t.Context(), "staging/", page.Next)
+	if err != nil || last.Next != "" {
+		t.Fatal(last, err)
+	}
+	if _, err := store.List(t.Context(), "staging/", "bad"); !errors.Is(err, ErrIncomplete) {
+		t.Fatal(err)
+	}
+	if err := store.Delete(t.Context(), "staging/one"); !errors.Is(err, ErrPermission) {
+		t.Fatal(err)
+	}
+}

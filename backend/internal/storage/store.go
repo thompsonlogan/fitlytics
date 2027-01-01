@@ -33,3 +33,21 @@ type ObjectStore interface {
 	Copy(ctx context.Context, source, destination, etag string) error
 	Delete(ctx context.Context, key string) error
 }
+
+type InventoryObject struct {
+	Key  string
+	Size int64
+}
+
+type InventoryPage struct {
+	Objects []InventoryObject
+	Next    string
+}
+
+type CleanupStore interface {
+	List(ctx context.Context, prefix, cursor string) (InventoryPage, error)
+	Delete(ctx context.Context, key string) error
+}
+
+var ErrPermission = errors.New("storage: permission denied")
+var ErrIncomplete = errors.New("storage: incomplete inventory")

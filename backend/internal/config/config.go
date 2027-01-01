@@ -8,10 +8,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 )
 
+type VideoCleanup struct {
+	Enabled, DryRun bool
+	Interval        time.Duration
+	Concurrency     int
+	ApprovedRun     uuid.UUID
+	Target          string
+}
+
 type Config struct {
+	Cleanup     VideoCleanup
 	Env         string
 	HTTPHost    string
 	HTTPPort    string
@@ -46,6 +56,25 @@ func Load() (Config, error) {
 	_ = godotenv.Load()
 
 	var invalid []string
+	cleanup := VideoCleanup{}
+	var err error
+	if cleanup.Enabled, err = strconv.ParseBool(env("VIDEO_CLEANUP_ENABLED", "false")); err != nil {
+		invalid = append(invalid, "VIDEO_CLEANUP_ENABLED must be a boolean")
+	}
+	if cleanup.DryRun, err = strconv.ParseBool(env("VIDEO_CLEANUP_DRY_RUN", "true")); err != nil {
+		invalid = append(invalid, "VIDEO_CLEANUP_DRY_RUN must be a boolean")
+	}
+	if cleanup.Interval, err = time.ParseDuration(env("VIDEO_CLEANUP_INTERVAL", "1m")); err != nil || cleanup.Interval < time.Second || cleanup.Interval > time.Hour {
+		invalid = append(invalid, "VIDEO_CLEANUP_INTERVAL must be between 1s and 1h")
+	}
+	if cleanup.Concurrency, err = envInt("VIDEO_CLEANUP_CONCURRENCY", 2); err != nil || cleanup.Concurrency < 1 || cleanup.Concurrency > 8 {
+		invalid = append(invalid, "VIDEO_CLEANUP_CONCURRENCY must be between 1 and 8")
+	}
+	if cleanup.Enabled && !cleanup.DryRun {
+		if cleanup.ApprovedRun, err = uuid.Parse(env("VIDEO_CLEANUP_APPROVED_RUN", "")); err != nil || cleanup.ApprovedRun == uuid.Nil {
+			invalid = append(invalid, "VIDEO_CLEANUP_APPROVED_RUN must identify a reviewed inventory")
+		}
+	}
 	enabled, err := strconv.ParseBool(env("VIDEO_UPLOADS_ENABLED", "false"))
 	if err != nil {
 		invalid = append(invalid, "VIDEO_UPLOADS_ENABLED must be a boolean")
@@ -122,6 +151,8 @@ func Load() (Config, error) {
 	if c.AppURL == "" {
 		missing = append(missing, "APP_URL")
 	}
+	cleanup.Target = c.Env + "|" + c.R2Endpoint + "|" + c.R2Bucket
+	c.Cleanup = cleanup
 	if c.R2Endpoint == "" {
 		missing = append(missing, "R2_ENDPOINT")
 	}

@@ -220,7 +220,7 @@ func (h *Handler) UpdateNote(c *gin.Context) {
 // Delete removes a set video.
 //
 // @Summary      Delete a set video
-// @Description  Soft-deletes the row and purges the stored object.
+// @Description  Soft-deletes the row and queues the stored object for removal.
 // @Tags         Videos
 // @Param        videoId  path      string  true  "Video UUID"  Format(uuid)
 // @Success      204  "deleted"

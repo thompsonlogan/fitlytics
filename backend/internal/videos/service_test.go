@@ -28,7 +28,7 @@ type fakeRepo struct {
 	Repository
 	reserveFn    func(*generated.VideoUploadAttempt) (*generated.VideoUploadAttempt, error)
 	updateNoteFn func(ctx context.Context, videoID, ownerID uuid.UUID, note *string) (*generated.SetVideo, error)
-	softDeleteFn func(ctx context.Context, videoID, ownerID uuid.UUID) (string, error)
+	softDeleteFn func(ctx context.Context, videoID, ownerID uuid.UUID) error
 	listFn       func(ctx context.Context, sessionID, ownerID uuid.UUID) ([]generated.SetVideo, error)
 
 	sessionOwnerFn func(ctx context.Context, sessionID uuid.UUID) (uuid.UUID, error)
@@ -60,11 +60,10 @@ func (f *fakeRepo) MarkReviewed(ctx context.Context, v, r uuid.UUID) (*generated
 func (f *fakeRepo) Reserve(_ context.Context, a *generated.VideoUploadAttempt, _ Limits, _ *uuid.UUID) (*generated.VideoUploadAttempt, error) {
 	return f.reserveFn(a)
 }
-func (f *fakeRepo) Deleted(context.Context, string) error { return nil }
 func (f *fakeRepo) UpdateNote(ctx context.Context, v, o uuid.UUID, n *string) (*generated.SetVideo, error) {
 	return f.updateNoteFn(ctx, v, o, n)
 }
-func (f *fakeRepo) SoftDelete(ctx context.Context, v, o uuid.UUID) (string, error) {
+func (f *fakeRepo) SoftDelete(ctx context.Context, v, o uuid.UUID) error {
 	return f.softDeleteFn(ctx, v, o)
 }
 func (f *fakeRepo) ListBySession(ctx context.Context, s, o uuid.UUID) ([]generated.SetVideo, error) {
@@ -77,7 +76,6 @@ type fakeStore struct {
 	presignGetFn func(ctx context.Context, key string, ttl time.Duration) (string, error)
 	headFn       func(ctx context.Context, key string) (storage.HeadResult, error)
 	deleted      []string
-	deleteErr    error
 }
 
 func (f *fakeStore) PresignPut(ctx context.Context, key, ct string, size int64, expiresAt time.Time) (storage.PresignedUpload, error) {
@@ -97,7 +95,7 @@ func (f *fakeStore) Head(ctx context.Context, key string) (storage.HeadResult, e
 }
 func (f *fakeStore) Delete(ctx context.Context, key string) error {
 	f.deleted = append(f.deleted, key)
-	return f.deleteErr
+	return nil
 }
 
 func (f *fakeStore) Copy(_ context.Context, source, key, etag string) error {
@@ -250,9 +248,9 @@ func TestListForSession_UnownedSessionYieldsEmpty(t *testing.T) {
 	}
 }
 
-func TestDelete_PurgesObject(t *testing.T) {
-	repo := &fakeRepo{softDeleteFn: func(context.Context, uuid.UUID, uuid.UUID) (string, error) {
-		return "users/x/set-videos/y.mp4", nil
+func TestDelete_LeavesStorageToWorker(t *testing.T) {
+	repo := &fakeRepo{softDeleteFn: func(context.Context, uuid.UUID, uuid.UUID) error {
+		return nil
 	}}
 	store := &fakeStore{}
 	svc := NewService(repo, store, testLimits(), silentLogger())
@@ -260,14 +258,14 @@ func TestDelete_PurgesObject(t *testing.T) {
 	if err := svc.Delete(context.Background(), uuid.New(), uuid.New()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(store.deleted) != 1 || store.deleted[0] != "users/x/set-videos/y.mp4" {
-		t.Fatalf("expected object purge, deleted=%v", store.deleted)
+	if len(store.deleted) != 0 {
+		t.Fatalf("unexpected object purge, deleted=%v", store.deleted)
 	}
 }
 
 func TestDelete_NotFound(t *testing.T) {
-	repo := &fakeRepo{softDeleteFn: func(context.Context, uuid.UUID, uuid.UUID) (string, error) {
-		return "", gorm.ErrRecordNotFound
+	repo := &fakeRepo{softDeleteFn: func(context.Context, uuid.UUID, uuid.UUID) error {
+		return gorm.ErrRecordNotFound
 	}}
 	svc := NewService(repo, &fakeStore{}, testLimits(), silentLogger())
 

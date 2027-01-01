@@ -126,7 +126,7 @@ func (s *service) CreateUpload(ctx context.Context, sessionID, setLogID, ownerID
 	}
 	upload, err := s.store.PresignPut(ctx, a.StagingKey, a.ContentType, a.SizeBytes, a.GrantExpiresAt)
 	if err != nil {
-		return nil, fmt.Errorf("presign upload: %w", err)
+		return nil, fmt.Errorf("presign upload: %s", storage.ErrorCode(err))
 	}
 	return &CreateVideoUploadResponse{
 		Video:          mapVideo(*attemptVideo(a), nil),
@@ -157,13 +157,9 @@ func (s *service) Finalize(ctx context.Context, videoID, ownerID uuid.UUID) (*Vi
 		work, cancel := context.WithDeadline(context.WithoutCancel(ctx), *a.LeaseUntil)
 		defer cancel()
 		key, verificationErr := s.verifyAndCopy(work, a)
-		var oldKey string
-		row, oldKey, err = s.repo.Finish(work, a, key, verificationErr, s.limits)
+		row, err = s.repo.Finish(work, a, key, verificationErr, s.limits)
 		if err != nil {
 			return nil, uploadError(err)
-		}
-		if oldKey != "" {
-			s.purge(work, oldKey)
 		}
 	}
 	return ptr(mapVideo(*row, s.playbackURL(ctx, row.StorageKey))), nil
@@ -172,7 +168,7 @@ func (s *service) Finalize(ctx context.Context, videoID, ownerID uuid.UUID) (*Vi
 func (s *service) verifyAndCopy(ctx context.Context, a *generated.VideoUploadAttempt) (string, error) {
 	head, err := s.store.Head(ctx, a.StagingKey)
 	if err != nil {
-		s.log.WarnContext(ctx, "video HEAD failed", "attempt_id", a.ID, "error", err)
+		s.log.WarnContext(ctx, "video HEAD failed", "attempt_id", a.ID, "error", storage.ErrorCode(err))
 		return "", errRetry
 	}
 	if head.SizeBytes != a.SizeBytes || head.ContentType == "" || head.ContentType != a.ContentType || strings.TrimSpace(head.ETag) == "" {
@@ -187,7 +183,7 @@ func (s *service) verifyAndCopy(ctx context.Context, a *generated.VideoUploadAtt
 		return "", errRetry
 	}
 	if err := s.store.Copy(ctx, a.StagingKey, key, head.ETag); err != nil {
-		s.log.WarnContext(ctx, "video copy failed", "attempt_id", a.ID, "error", err)
+		s.log.WarnContext(ctx, "video copy failed", "attempt_id", a.ID, "error", storage.ErrorCode(err))
 		if errors.Is(err, storage.ErrSourceChanged) {
 			return "", fmt.Errorf("%w: uploaded video changed", apierr.ErrInvalidInput)
 		}
@@ -250,31 +246,20 @@ func (s *service) UpdateNote(ctx context.Context, videoID, ownerID uuid.UUID, in
 }
 
 func (s *service) Delete(ctx context.Context, videoID, ownerID uuid.UUID) error {
-	key, err := s.repo.SoftDelete(ctx, videoID, ownerID)
+	err := s.repo.SoftDelete(ctx, videoID, ownerID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return apierr.ErrNotFound
 		}
 		return fmt.Errorf("delete video: %w", err)
 	}
-	s.purge(ctx, key)
 	return nil
-}
-
-func (s *service) purge(ctx context.Context, key string) {
-	if err := s.store.Delete(ctx, key); err != nil {
-		s.log.WarnContext(ctx, "video deletion queued for retry", "key", key, "error", err)
-		return
-	}
-	if err := s.repo.Deleted(ctx, key); err != nil {
-		s.log.WarnContext(ctx, "video deletion acknowledgement failed", "key", key, "error", err)
-	}
 }
 
 func (s *service) playbackURL(ctx context.Context, key string) *string {
 	url, err := s.store.PresignGet(ctx, key, playbackURLTTL)
 	if err != nil {
-		s.log.WarnContext(ctx, "failed to presign playback url", slog.String("key", key), slog.Any("error", err))
+		s.log.WarnContext(ctx, "failed to presign playback url", "error", storage.ErrorCode(err))
 		return nil
 	}
 	return &url
