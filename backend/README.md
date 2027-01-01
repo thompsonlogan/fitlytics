@@ -146,7 +146,7 @@ Optional:
 | `MAX_VIDEOS_PER_USER` | `5` | Max active videos per user |
 | `MAX_VIDEOS_PER_DAY` | `10` | Max accepted upload reservations per rolling 24h |
 
-See the [video deployment plan](../.plan/VIDEO-DEPLOYMENT.md) before enabling uploads.
+See the [deployment plan](../.plan/DEPLOYMENT.md) before enabling uploads.
 
 ## Testing
 

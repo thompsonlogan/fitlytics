@@ -44,7 +44,7 @@ export interface CreateVideoUploadRequest {
      */
     note?: string;
     /**
-     * Reuse this UUID only for retries of the same upload.
+     * 
      * @type {string}
      * @memberof CreateVideoUploadRequest
      */

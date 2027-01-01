@@ -128,7 +128,7 @@ Optional:
 | `HTTP_PORT` | API port (default `8080`) |
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` (default `info`) |
 | `AUTH_BYPASS_USER_ID` | Skip WorkOS auth in dev — set to a `users.id` UUID |
-| `VIDEO_UPLOADS_ENABLED` | Issue new staging grants (default `false`, see `.plan/VIDEO-DEPLOYMENT.md`) |
+| `VIDEO_UPLOADS_ENABLED` | Issue new staging grants (default `false`, see `.plan/DEPLOYMENT.md`) |
 | `MAX_VIDEO_BYTES` | Per-upload size cap in bytes (default `104857600` = 100 MiB) |
 | `MAX_VIDEOS_PER_USER` | Max active videos per user (default `5`) |
 | `MAX_VIDEOS_PER_DAY` | Max accepted upload reservations per user per rolling 24h (default `10`) |

@@ -9,7 +9,6 @@ import (
 )
 
 type CreateVideoUploadRequest struct {
-	// Reuse this UUID only for retries of the same upload.
 	RequestID   *uuid.UUID `json:"request_id,omitempty"`
 	Filename    string     `json:"filename" binding:"required" example:"squat-set-1.mp4"`
 	ContentType string     `json:"content_type" binding:"required" example:"video/mp4"`
