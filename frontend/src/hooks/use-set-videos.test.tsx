@@ -87,6 +87,58 @@ afterEach(() => {
 })
 
 describe("useUploadSetVideo", () => {
+  it("waits for a busy verifier without canceling or resending bytes", async () => {
+    vi.useFakeTimers()
+    const { finalize, send, cancel, run } = setup()
+    for (let i = 0; i < 4; i++) {
+      finalize.mockRejectedValueOnce(
+        new ResponseError(Response.json({ type: "urn:fitlytics:retry-finalize" }, { status: 409 }))
+      )
+    }
+    const result = run()
+    await vi.advanceTimersByTimeAsync(17000)
+    await expect(result).resolves.toMatchObject({ id: "new" })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it("does not cancel when the final response is uncertain", async () => {
+    vi.useFakeTimers()
+    const { finalize, cancel, run } = setup()
+    finalize.mockRejectedValue(new Error("offline"))
+    const failed = expect(run()).rejects.toThrow("offline")
+    await vi.advanceTimersByTimeAsync(5000)
+    await failed
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])(
+    "requires confirmation to replace the identified pending transfer (%s)",
+    async (confirmed) => {
+      vi.stubGlobal(
+        "confirm",
+        vi.fn(() => confirmed)
+      )
+      const { reserve, run, send } = setup()
+      reserve.mockRejectedValueOnce(
+        new ResponseError(
+          new Response(null, { status: 409, headers: { "X-Pending-Upload-ID": "previous" } })
+        )
+      )
+      if (confirmed) {
+        await run()
+        expect(reserve.mock.calls[1][0].body).toEqual({
+          ...reserve.mock.calls[0][0].body,
+          replacePendingId: "previous",
+        })
+      } else {
+        await expect(run()).rejects.toBeInstanceOf(ResponseError)
+        expect(reserve).toHaveBeenCalledTimes(1)
+        expect(send).not.toHaveBeenCalled()
+      }
+    }
+  )
+
   it("reuses the request ID and finalizes a lost PUT and lost API response without resending bytes", async () => {
     vi.useFakeTimers()
     const { reserve, send, finalize, header, run, client, key } = setup()

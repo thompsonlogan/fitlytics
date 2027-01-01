@@ -97,7 +97,12 @@ func (tx *uploadTx) checkDaily(owner uuid.UUID, limit int) error {
 	return &quotaError{limit: limit, retryAfterSeconds: int64(math.Ceil(rows[0].CreatedAt.Sub(cutoff).Seconds()))}
 }
 
-func (r *repository) Reserve(ctx context.Context, a *generated.VideoUploadAttempt, limits Limits) (*generated.VideoUploadAttempt, error) {
+type pendingUploadError struct{ id uuid.UUID }
+
+func (e *pendingUploadError) Error() string { return errInProgress.Error() }
+func (e *pendingUploadError) Unwrap() error { return errInProgress }
+
+func (r *repository) Reserve(ctx context.Context, a *generated.VideoUploadAttempt, limits Limits, replacePending *uuid.UUID) (*generated.VideoUploadAttempt, error) {
 	err := r.withOwner(ctx, a.UserID, func(tx *uploadTx) error {
 		t := tx.q.VideoUploadAttempt
 		previous, err := t.WithContext(ctx).Where(t.UserID.Eq(a.UserID), t.RequestID.Eq(a.RequestID)).First()
@@ -127,11 +132,21 @@ func (r *repository) Reserve(ctx context.Context, a *generated.VideoUploadAttemp
 		if err != nil {
 			return err
 		}
+		if replacePending != nil && (active == nil || active.ID != *replacePending) {
+			return errConflict
+		}
 		if active != nil {
+			state := models.UploadExpired
 			if tx.now.Before(active.FinalizeBy) {
-				return errInProgress
+				if active.LeaseUntil != nil && tx.now.Before(*active.LeaseUntil) {
+					return errInProgress
+				}
+				if replacePending == nil {
+					return &pendingUploadError{id: active.ID}
+				}
+				state = models.UploadCanceled
 			}
-			if err := tx.settle(active, models.UploadExpired); err != nil {
+			if err := tx.settle(active, state); err != nil {
 				return err
 			}
 		}

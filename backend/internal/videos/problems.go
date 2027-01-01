@@ -21,9 +21,13 @@ const (
 
 func (h *Handler) writeServiceError(c *gin.Context, op string, err error, attrs ...slog.Attr) {
 	var quota *quotaError
+	var pending *pendingUploadError
 	switch {
+	case errors.As(err, &pending):
+		c.Header("X-Pending-Upload-ID", pending.id.String())
+		apierr.Conflict(c, "An unfinished upload is already reserved.")
 	case errors.Is(err, errInProgress):
-		apierr.Conflict(c, "An upload is already in progress. Finish it or wait up to 25 minutes before trying again.")
+		apierr.Conflict(c, "Another video is being verified. Try again in a moment.")
 	case errors.Is(err, errConflict):
 		apierr.Conflict(c, errConflict.Error())
 	case errors.Is(err, errPaused):

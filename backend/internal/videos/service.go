@@ -120,7 +120,7 @@ func (s *service) CreateUpload(ctx context.Context, sessionID, setLogID, ownerID
 		OriginalName: &in.Filename,
 		DurationSec:  in.DurationSec,
 		Note:         in.Note,
-	}, s.limits)
+	}, s.limits, in.ReplacePendingID)
 	if err != nil {
 		return nil, uploadError(err)
 	}
@@ -153,24 +153,26 @@ func (s *service) Finalize(ctx context.Context, videoID, ownerID uuid.UUID) (*Vi
 		return nil, uploadError(err)
 	}
 	if row == nil {
-		key, verificationErr := s.verifyAndCopy(ctx, a)
+		// Once claimed, a lost HTTP connection must not strand the verification lease.
+		work, cancel := context.WithDeadline(context.WithoutCancel(ctx), *a.LeaseUntil)
+		defer cancel()
+		key, verificationErr := s.verifyAndCopy(work, a)
 		var oldKey string
-		row, oldKey, err = s.repo.Finish(ctx, a, key, verificationErr, s.limits)
+		row, oldKey, err = s.repo.Finish(work, a, key, verificationErr, s.limits)
 		if err != nil {
 			return nil, uploadError(err)
 		}
 		if oldKey != "" {
-			s.purge(ctx, oldKey)
+			s.purge(work, oldKey)
 		}
 	}
 	return ptr(mapVideo(*row, s.playbackURL(ctx, row.StorageKey))), nil
 }
 
 func (s *service) verifyAndCopy(ctx context.Context, a *generated.VideoUploadAttempt) (string, error) {
-	ctx, cancel := context.WithDeadline(ctx, *a.LeaseUntil)
-	defer cancel()
 	head, err := s.store.Head(ctx, a.StagingKey)
 	if err != nil {
+		s.log.WarnContext(ctx, "video HEAD failed", "attempt_id", a.ID, "error", err)
 		return "", errRetry
 	}
 	if head.SizeBytes != a.SizeBytes || head.ContentType == "" || head.ContentType != a.ContentType || strings.TrimSpace(head.ETag) == "" {
@@ -178,9 +180,14 @@ func (s *service) verifyAndCopy(ctx context.Context, a *generated.VideoUploadAtt
 	}
 	key := fmt.Sprintf("videos/%s/%s.%s", a.ID, uuid.New(), allowedContentTypes[a.ContentType])
 	if err := s.repo.PrepareCopy(ctx, a, key); err != nil {
-		return "", err
+		if errors.Is(err, errConflict) || errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", err
+		}
+		s.log.WarnContext(ctx, "video copy preparation failed", "attempt_id", a.ID, "error", err)
+		return "", errRetry
 	}
 	if err := s.store.Copy(ctx, a.StagingKey, key, head.ETag); err != nil {
+		s.log.WarnContext(ctx, "video copy failed", "attempt_id", a.ID, "error", err)
 		if errors.Is(err, storage.ErrSourceChanged) {
 			return "", fmt.Errorf("%w: uploaded video changed", apierr.ErrInvalidInput)
 		}
@@ -256,11 +263,11 @@ func (s *service) Delete(ctx context.Context, videoID, ownerID uuid.UUID) error 
 
 func (s *service) purge(ctx context.Context, key string) {
 	if err := s.store.Delete(ctx, key); err != nil {
-		s.log.WarnContext(ctx, "video deletion queued for retry")
+		s.log.WarnContext(ctx, "video deletion queued for retry", "key", key, "error", err)
 		return
 	}
 	if err := s.repo.Deleted(ctx, key); err != nil {
-		s.log.WarnContext(ctx, "video deletion acknowledgement failed")
+		s.log.WarnContext(ctx, "video deletion acknowledgement failed", "key", key, "error", err)
 	}
 }
 

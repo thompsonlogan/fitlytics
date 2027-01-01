@@ -1,8 +1,10 @@
 package videos
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -73,6 +75,57 @@ func requireOK(t *testing.T, err error) {
 
 func uploadRequest() CreateVideoUploadRequest {
 	return CreateVideoUploadRequest{Filename: "test.mp4", SizeBytes: 123, ContentType: "video/mp4", RequestID: ptr(uuid.New()), Note: ptr("test note")}
+}
+
+func TestDisconnectDuringCopy(t *testing.T) {
+	f := newUploadFixture(t)
+	id := f.reserve(t, 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.store.copyFn = func(string, string, string) error { cancel(); return nil }
+	_, err := f.svc.Finalize(ctx, id, f.owner)
+	requireOK(t, err)
+	f.store.headFn = nil
+	_, err = f.svc.Finalize(t.Context(), id, f.owner)
+	requireOK(t, err)
+}
+
+type interruptedCopyRepo struct{ Repository }
+
+func (interruptedCopyRepo) PrepareCopy(context.Context, *generated.VideoUploadAttempt, string) error {
+	return errors.New("connection reset")
+}
+
+func TestFinalizeTransientFailures(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := t.Context()
+	id := f.reserve(t, 0)
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	denied := errors.New("AccessDenied")
+	head, copyFn := f.store.headFn, f.store.copyFn
+	for _, step := range []string{"head", "prepare", "copy"} {
+		var repo Repository = f.repo
+		f.store.headFn, f.store.copyFn = head, copyFn
+		want := denied.Error()
+		switch step {
+		case "head":
+			f.store.headFn = func(context.Context, string) (storage.HeadResult, error) { return storage.HeadResult{}, denied }
+		case "prepare":
+			repo = interruptedCopyRepo{f.repo}
+			want = "connection reset"
+		case "copy":
+			f.store.copyFn = func(string, string, string) error { return denied }
+		}
+		logs.Reset()
+		_, err := NewService(repo, f.store, testLimits(), logger).Finalize(ctx, id, f.owner)
+		if !errors.Is(err, errRetry) || !strings.Contains(logs.String(), want) || !strings.Contains(logs.String(), id.String()) {
+			t.Errorf("%s: err=%v logs=%q", step, err, logs.String())
+		}
+	}
+	f.store.copyFn = copyFn
+	_, err := f.svc.Finalize(ctx, id, f.owner)
+	requireOK(t, err)
 }
 
 func (f *uploadFixture) reserve(t *testing.T, index int) uuid.UUID {
@@ -165,6 +218,41 @@ func TestConcurrentFifthSlot(t *testing.T) {
 	limits.MaxPerUser = 4
 	if _, err := NewService(f.repo, f.store, limits, silentLogger()).CreateUpload(ctx, f.session, f.sets[0], f.owner, uploadRequest()); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatal(err)
+	}
+}
+
+func TestReplaceAbandonedUpload(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := t.Context()
+	old := f.reserve(t, 0)
+	in := uploadRequest()
+	reserve := func() (*CreateVideoUploadResponse, error) {
+		return f.svc.CreateUpload(ctx, f.session, f.sets[1], f.owner, in)
+	}
+	var pending *pendingUploadError
+	if _, err := reserve(); !errors.As(err, &pending) || pending.id != old {
+		t.Fatal(err)
+	}
+	in.ReplacePendingID = &old
+	next, err := reserve()
+	requireOK(t, err)
+	retry, err := reserve()
+	requireOK(t, err)
+	if retry.Video.ID != next.Video.ID {
+		t.Fatal("replacement retry spent another attempt")
+	}
+	if _, err := f.svc.Finalize(ctx, old, f.owner); !errors.Is(err, errConflict) {
+		t.Fatal(err)
+	}
+	in.RequestID = ptr(uuid.New())
+	if _, err := reserve(); !errors.Is(err, errConflict) {
+		t.Fatal("stale confirmation", err)
+	}
+	in.ReplacePendingID = &next.Video.ID
+	_, _, err = f.repo.Claim(ctx, next.Video.ID, f.owner)
+	requireOK(t, err)
+	if _, err := reserve(); !errors.Is(err, errInProgress) || errors.As(err, &pending) {
+		t.Fatal("live verifier", err)
 	}
 }
 

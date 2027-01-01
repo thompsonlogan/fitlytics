@@ -9,12 +9,13 @@ import (
 )
 
 type CreateVideoUploadRequest struct {
-	RequestID   *uuid.UUID `json:"request_id,omitempty"`
-	Filename    string     `json:"filename" binding:"required" example:"squat-set-1.mp4"`
-	ContentType string     `json:"content_type" binding:"required" example:"video/mp4"`
-	SizeBytes   int64      `json:"size_bytes" binding:"required" example:"10485760"`
-	DurationSec *float64   `json:"duration_sec,omitempty" example:"12.5"`
-	Note        *string    `json:"note,omitempty"`
+	ReplacePendingID *uuid.UUID `json:"replace_pending_id,omitempty"`
+	RequestID        *uuid.UUID `json:"request_id,omitempty"`
+	Filename         string     `json:"filename" binding:"required" example:"squat-set-1.mp4"`
+	ContentType      string     `json:"content_type" binding:"required" example:"video/mp4"`
+	SizeBytes        int64      `json:"size_bytes" binding:"required" example:"10485760"`
+	DurationSec      *float64   `json:"duration_sec,omitempty" example:"12.5"`
+	Note             *string    `json:"note,omitempty"`
 } // @name CreateVideoUploadRequest
 
 type VideoResponse struct {

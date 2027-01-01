@@ -55,7 +55,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 // @Failure      400  {object}  apierr.ProblemDetails  "invalid input"
 // @Failure      401  {object}  apierr.ProblemDetails  "missing or invalid auth token"
 // @Failure      404  {object}  apierr.ProblemDetails  "set log not found"
-// @Failure      409  {object}  apierr.ProblemDetails  "active upload or conflicting request"
+// @Failure      409  {object}  apierr.ProblemDetails  "For a pending upload, confirm replacement and retry with X-Pending-Upload-ID as replace_pending_id."
 // @Failure      503  {object}  apierr.ProblemDetails  "uploads paused"
 // @Failure      429  {object}  apierr.ProblemDetails  "urn:fitlytics:video-slots or urn:fitlytics:video-daily-limit (Retry-After in seconds for daily limit)"
 // @Security     BearerAuth

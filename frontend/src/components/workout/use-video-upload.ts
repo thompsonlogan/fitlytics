@@ -224,6 +224,14 @@ export function useVideoUpload({
   // Closing the dialog drops any un-uploaded picks and frees their object URLs.
   function handleOpenChange(next: boolean) {
     if (!next) {
+      if (
+        activeUpload.current &&
+        !activeUpload.current.signal.aborted &&
+        !window.confirm(
+          "Cancel the current upload and close? You’ll need to select the video again."
+        )
+      )
+        return
       cancelUpload()
       setNoteDrafts({})
       setStagedBySet((prev) => {

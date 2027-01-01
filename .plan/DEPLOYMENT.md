@@ -45,6 +45,11 @@ database, WorkOS and R2 settings, production app origin and frontend
 4. Keep R2 private. Verify app-origin CORS for PUT and GET with
    `Content-Type` and `If-None-Match`. The browser sets Content-Length.
    Confirm the API can read, copy, write and delete within its bucket.
+5. Verify that only temporary uploads use `staging/`. Configure an R2
+   [lifecycle rule](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+   to expire objects after one day with the exact prefix `staging/`. Test in
+   staging first. Never apply it to the entire bucket, `videos/` or legacy
+   `users/` keys. Expiration is asynchronous and leaves database jobs intact.
 
 ## Upload checks before enabling production
 
@@ -62,6 +67,8 @@ of logs and tickets.
       The new clip should be unreviewed.
 - [ ] Verify one unfinished upload per owner, replacement at capacity and the
       rolling daily limit. Deletion and cancellation do not refund attempts.
+      Reload during a transfer and confirm a new upload offers to cancel only
+      the unfinished attempt. Declining should leave the other transfer intact.
 - [ ] Monitor `video_delete_jobs` and storage usage. Plan 033 attempts immediate
       deletion of retired published clips. Staging and failed deletions remain
       queued until the cleanup worker ships. Keep traffic limited in the interim.

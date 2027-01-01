@@ -57,7 +57,7 @@ func (f *fakeRepo) MarkReviewed(ctx context.Context, v, r uuid.UUID) (*generated
 	return f.markReviewedFn(ctx, v, r)
 }
 
-func (f *fakeRepo) Reserve(_ context.Context, a *generated.VideoUploadAttempt, _ Limits) (*generated.VideoUploadAttempt, error) {
+func (f *fakeRepo) Reserve(_ context.Context, a *generated.VideoUploadAttempt, _ Limits, _ *uuid.UUID) (*generated.VideoUploadAttempt, error) {
 	return f.reserveFn(a)
 }
 func (f *fakeRepo) Deleted(context.Context, string) error { return nil }

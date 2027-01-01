@@ -102,19 +102,24 @@ async function retryUploadStep<T>(
   signal?: AbortSignal,
   finalize = false
 ): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
+  const busyDeadline = Date.now() + 125_000
+  let failures = 0
+  for (;;) {
     signal?.throwIfAborted()
     try {
       return await action()
     } catch (error) {
-      if (attempt === 2) throw error
+      signal?.throwIfAborted()
+      let busy = false
       if (isResponseError(error)) {
         const problem = await readApiProblem(error)
         if (problem?.type === videoProblem.uploadsPaused) throw error
-        const busy = finalize && problem?.type === videoProblem.retryFinalize
+        busy =
+          finalize && error.response.status === 409 && problem?.type === videoProblem.retryFinalize
         if (!busy && error.response.status < 500) throw error
       }
-      await new Promise((resolve) => setTimeout(resolve, finalize ? 2000 : 500))
+      if (busy ? Date.now() >= busyDeadline : ++failures >= 3) throw error
+      await new Promise((resolve) => setTimeout(resolve, busy ? 4000 : finalize ? 2000 : 500))
     }
   }
 }
@@ -127,22 +132,40 @@ export function useUploadSetVideo() {
     retry: false,
     mutationFn: async (vars: UploadSetVideoVars): Promise<VideoResponse> => {
       const requestId = crypto.randomUUID()
-      const created: CreateVideoUploadResponse = await retryUploadStep(
-        () =>
-          videosApi.apiSessionsSessionIdSetLogsSetLogIdVideosPost({
-            sessionId: vars.sessionId,
-            setLogId: vars.setLogId,
-            body: {
-              requestId,
-              filename: vars.file.name,
-              contentType: vars.file.type,
-              sizeBytes: vars.file.size,
-              durationSec: vars.durationSec,
-              note: vars.note,
-            },
-          }),
-        vars.signal
-      )
+      const reserve = (replacePendingId?: string) =>
+        retryUploadStep(
+          () =>
+            videosApi.apiSessionsSessionIdSetLogsSetLogIdVideosPost({
+              sessionId: vars.sessionId,
+              setLogId: vars.setLogId,
+              body: {
+                requestId,
+                replacePendingId,
+                filename: vars.file.name,
+                contentType: vars.file.type,
+                sizeBytes: vars.file.size,
+                durationSec: vars.durationSec,
+                note: vars.note,
+              },
+            }),
+          vars.signal
+        )
+      let created: CreateVideoUploadResponse
+      try {
+        created = await reserve()
+      } catch (error) {
+        vars.signal?.throwIfAborted()
+        if (!isResponseError(error) || error.response.status !== 409) throw error
+        const pendingId = error.response.headers.get("X-Pending-Upload-ID")
+        if (
+          !pendingId ||
+          !window.confirm(
+            "An unfinished upload may still be running on another device. Cancel it and use another daily attempt for this video?"
+          )
+        )
+          throw error
+        created = await reserve(pendingId)
+      }
       const videoId = created.video?.id
       if (!created.upload || !videoId) throw new Error("upload was not reserved")
       try {
@@ -156,6 +179,7 @@ export function useUploadSetVideo() {
           true
         )
       } catch (error) {
+        if (!vars.signal?.aborted) throw error
         try {
           await videosApi.apiVideoUploadsAttemptIdDelete({ attemptId: videoId })
         } catch (cancelError) {

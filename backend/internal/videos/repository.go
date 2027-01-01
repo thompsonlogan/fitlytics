@@ -33,7 +33,7 @@ type Repository interface {
 
 	MarkReviewed(ctx context.Context, videoID, reviewerID uuid.UUID) (*generated.SetVideo, error)
 
-	Reserve(ctx context.Context, a *generated.VideoUploadAttempt, limits Limits) (*generated.VideoUploadAttempt, error)
+	Reserve(ctx context.Context, a *generated.VideoUploadAttempt, limits Limits, replacePending *uuid.UUID) (*generated.VideoUploadAttempt, error)
 	Claim(ctx context.Context, id, owner uuid.UUID) (*generated.VideoUploadAttempt, *generated.SetVideo, error)
 	PrepareCopy(ctx context.Context, a *generated.VideoUploadAttempt, key string) error
 	Finish(ctx context.Context, a *generated.VideoUploadAttempt, key string, failure error, limits Limits) (*generated.SetVideo, string, error)
