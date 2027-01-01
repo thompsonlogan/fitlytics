@@ -45,7 +45,7 @@ export default defineConfig(({ mode }) => {
       // provide the public, non-secret values here for CI / fresh-checkout test
       // runs. Keep in sync with .env.example.
       env: {
-        VITE_MAX_VIDEO_BYTES: "524288000",
+        VITE_MAX_VIDEO_BYTES: "104857600",
         VITE_ALLOWED_VIDEO_TYPES: "video/mp4,video/quicktime,video/webm",
       },
     },

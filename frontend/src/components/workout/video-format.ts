@@ -8,8 +8,8 @@ export type StagedFile = { file: File; url: string; durationSec?: number }
 export function fmtBytes(n: number | undefined): string {
   if (n == null) return ""
   if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KiB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MiB`
 }
 
 export function fmtTime(s: number | undefined): string {

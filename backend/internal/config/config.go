@@ -45,15 +45,15 @@ func Load() (Config, error) {
 	_ = godotenv.Load()
 
 	var invalid []string
-	maxVideoBytes, err := envInt64("MAX_VIDEO_BYTES", 500*1024*1024) // 500 MB
+	maxVideoBytes, err := envInt64("MAX_VIDEO_BYTES", 100*1024*1024) // 100 MiB
 	if err != nil {
 		invalid = append(invalid, err.Error())
 	}
-	maxVideosPerUser, err := envInt("MAX_VIDEOS_PER_USER", 200)
+	maxVideosPerUser, err := envInt("MAX_VIDEOS_PER_USER", 5)
 	if err != nil {
 		invalid = append(invalid, err.Error())
 	}
-	maxVideosPerDay, err := envInt("MAX_VIDEOS_PER_DAY", 50)
+	maxVideosPerDay, err := envInt("MAX_VIDEOS_PER_DAY", 10)
 	if err != nil {
 		invalid = append(invalid, err.Error())
 	}

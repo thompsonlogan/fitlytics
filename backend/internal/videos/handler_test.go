@@ -3,8 +3,10 @@ package videos
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -170,5 +172,36 @@ func TestHandlerDelete_Success204(t *testing.T) {
 	// status recorded on the gin writer rather than the recorder body status.
 	if c.Writer.Status() != http.StatusNoContent {
 		t.Fatalf("want 204, got %d", c.Writer.Status())
+	}
+}
+
+func TestHandlerCreateUpload_QuotaProblemDetails(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		quota                  quotaError
+		problem, retry, detail string
+	}{
+		{"at capacity", quotaError{limit: 7}, "urn:fitlytics:video-slots", "", "All 7 video slots"},
+		{"above capacity", quotaError{limit: 5, aboveLimit: true}, "urn:fitlytics:video-slots", "", "more than 5 videos"},
+		{"rolling limit", quotaError{limit: 3, retryAfterSeconds: 91}, "urn:fitlytics:video-daily-limit", "91", "3 upload attempts"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &fakeService{createFn: func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, CreateVideoUploadRequest) (*CreateVideoUploadResponse, error) {
+				return nil, &tc.quota
+			}}
+			w := httptest.NewRecorder()
+			c := newCtx(w, http.MethodPost, `{"filename":"a.mp4","content_type":"video/mp4","size_bytes":1}`, gin.Params{
+				{Key: "sessionId", Value: uuid.NewString()},
+				{Key: "setLogId", Value: uuid.NewString()},
+			})
+			newTestHandler(svc).CreateUpload(c)
+			var problem apierr.ProblemDetails
+			if err := json.Unmarshal(w.Body.Bytes(), &problem); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 429 || problem.Status != 429 || problem.Type != tc.problem || !strings.Contains(problem.Detail, tc.detail) || w.Header().Get("Retry-After") != tc.retry {
+				t.Fatalf("unexpected response: %s, headers %v", w.Body, w.Header())
+			}
+		})
 	}
 }

@@ -53,18 +53,23 @@ func expectNoExistingVideoForSet(mock sqlmock.Sqlmock, setLogID uuid.UUID) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 }
 
+var quotaCheckTime = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+
 func expectActiveVideoCount(mock sqlmock.Sqlmock, ownerID uuid.UUID, count int) {
-	mock.ExpectQuery(`SELECT count\(\*\) FROM "set_videos" WHERE .*"set_videos"\."status" <> .*deleted_at`).
+	mock.ExpectQuery(`SELECT COUNT\(.*\).*NOW\(\).* FROM "set_videos" WHERE .*"set_videos"\."status" <> .*deleted_at`).
 		WithArgs(uuidArg(ownerID), "failed").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count))
+		WillReturnRows(sqlmock.NewRows([]string{"active", "checked_at"}).AddRow(count, quotaCheckTime))
 }
 
-func expectRecentVideoAttemptCount(mock sqlmock.Sqlmock, ownerID uuid.UUID, count int) {
-	// Unscoped abuse/rate cap: deleted_at must NOT appear. Anchored to $ so any
-	// appended soft-delete clause breaks the match.
-	mock.ExpectQuery(`SELECT count\(\*\) FROM "set_videos" WHERE "set_videos"\."user_id" = \$1 AND "set_videos"\."created_at" > \$2$`).
-		WithArgs(uuidArg(ownerID), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count))
+func expectDailyLimit(mock sqlmock.Sqlmock, ownerID uuid.UUID, limit int, remaining time.Duration) {
+	cutoff := quotaCheckTime.Add(-24 * time.Hour)
+	rows := sqlmock.NewRows([]string{"created_at"})
+	if remaining > 0 {
+		rows.AddRow(cutoff.Add(remaining))
+	}
+	mock.ExpectQuery(`SELECT "set_videos"\."created_at" FROM "set_videos" WHERE "set_videos"\."user_id" = \$1 AND "set_videos"\."created_at" > \$2 ORDER BY "set_videos"\."created_at" DESC LIMIT \$3 OFFSET \$4$`).
+		WithArgs(uuidArg(ownerID), cutoff, 1, limit-1).
+		WillReturnRows(rows)
 }
 
 // ─── GetOwned ───────────────────────────────────────────────────────────────
@@ -100,7 +105,7 @@ func TestRepositoryGetOwned_FiltersByOwner(t *testing.T) {
 
 // ─── CreateUpload ────────────────────────────────────────────────────────────
 
-func TestRepositoryCreateUpload_HappyPathNoExisting(t *testing.T) {
+func TestRepositoryCreateUpload_AllowsFifthClip(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	ownerID := uuid.New()
@@ -117,10 +122,10 @@ func TestRepositoryCreateUpload_HappyPathNoExisting(t *testing.T) {
 	expectNoExistingVideoForSet(mock, setLogID)
 
 	// Active per-user quota excludes failed rows and uses the soft-delete scope.
-	expectActiveVideoCount(mock, ownerID, 0)
+	expectActiveVideoCount(mock, ownerID, 4)
 
 	// Per-day quota intentionally counts all recent attempts.
-	expectRecentVideoAttemptCount(mock, ownerID, 0)
+	expectDailyLimit(mock, ownerID, 10, 0)
 
 	// INSERT with RETURNING.
 	mock.ExpectQuery(`INSERT INTO "set_videos"`).
@@ -137,7 +142,7 @@ func TestRepositoryCreateUpload_HappyPathNoExisting(t *testing.T) {
 		UpdatedAt:  now,
 	}
 
-	oldKey, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, 200, 50)
+	oldKey, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, 5, 10)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -165,7 +170,7 @@ func TestRepositoryCreateUpload_FailedRowsDoNotConsumePerUserQuota(t *testing.T)
 	// A failed row may exist for this user, but the active quota query excludes
 	// status='failed', so the count seen by the quota check is still below cap.
 	expectActiveVideoCount(mock, ownerID, 0)
-	expectRecentVideoAttemptCount(mock, ownerID, 0)
+	expectDailyLimit(mock, ownerID, 10, 0)
 
 	mock.ExpectQuery(`INSERT INTO "set_videos"`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(videoID))
@@ -178,7 +183,7 @@ func TestRepositoryCreateUpload_FailedRowsDoNotConsumePerUserQuota(t *testing.T)
 		StorageKey: "users/u/set-videos/new.mp4",
 	}
 
-	if _, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, maxPerUser, 50); err != nil {
+	if _, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, maxPerUser, 10); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -214,7 +219,7 @@ func TestRepositoryCreateUpload_ReplacesExistingAndReturnsOldKey(t *testing.T) {
 	expectActiveVideoCount(mock, ownerID, 5)
 
 	// Per-day quota intentionally counts this as a new attempt.
-	expectRecentVideoAttemptCount(mock, ownerID, 0)
+	expectDailyLimit(mock, ownerID, 10, 0)
 
 	// Soft-delete the existing row.
 	mock.ExpectExec(`UPDATE "set_videos" SET "deleted_at"`).
@@ -235,7 +240,7 @@ func TestRepositoryCreateUpload_ReplacesExistingAndReturnsOldKey(t *testing.T) {
 		UpdatedAt:  now,
 	}
 
-	oldKey, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, 5, 50)
+	oldKey, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, 5, 10)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -271,7 +276,7 @@ func TestRepositoryCreateUpload_PerUserQuotaRollsBack(t *testing.T) {
 		StorageKey: "users/u/set-videos/x.mp4",
 	}
 
-	_, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, maxPerUser, 50)
+	_, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, maxPerUser, 10)
 	if !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("want ErrQuotaExceeded, got %v", err)
 	}
@@ -297,7 +302,7 @@ func TestRepositoryCreateUpload_PerDayQuotaRollsBack(t *testing.T) {
 	expectActiveVideoCount(mock, ownerID, 0)
 
 	// Trailing 24h all-attempts cap hits; failed/deleted attempts still count.
-	expectRecentVideoAttemptCount(mock, ownerID, maxPerDay)
+	expectDailyLimit(mock, ownerID, maxPerDay, 90*time.Second+time.Millisecond)
 
 	mock.ExpectRollback()
 
@@ -307,11 +312,15 @@ func TestRepositoryCreateUpload_PerDayQuotaRollsBack(t *testing.T) {
 		StorageKey: "users/u/set-videos/x.mp4",
 	}
 
-	_, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, 200, maxPerDay)
+	_, err := NewRepository(db).CreateUpload(context.Background(), ownerID, row, 5, maxPerDay)
 	if !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("want ErrQuotaExceeded, got %v", err)
 	}
 
+	var quota *quotaError
+	if !errors.As(err, &quota) || quota.retryAfterSeconds != 91 || quota.limit != maxPerDay {
+		t.Fatalf("expected daily limit and retry delay, got %+v", quota)
+	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
 	}
@@ -487,5 +496,50 @@ func TestRepositorySoftDelete_ForeignVideoIsNotFound(t *testing.T) {
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestRepositoryCreateUpload_OverLimitCannotReplace(t *testing.T) {
+	db, mock := newMockDB(t)
+	owner, set := uuid.New(), uuid.New()
+	mock.ExpectBegin()
+	expectVideoQuotaLock(mock, owner)
+	mock.ExpectQuery(`SELECT \* FROM "set_videos" WHERE.*set_log_id`).
+		WithArgs(uuidArg(set), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "status"}).AddRow(uuid.New(), "ready"))
+	expectActiveVideoCount(mock, owner, 6)
+	mock.ExpectRollback()
+	_, err := NewRepository(db).CreateUpload(context.Background(), owner, &generated.SetVideo{SetLogID: set, UserID: owner}, 5, 10)
+	var quota *quotaError
+	if !errors.As(err, &quota) || !quota.aboveLimit || quota.limit != 5 || quota.retryAfterSeconds != 0 {
+		t.Fatalf("expected over-limit denial, got %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRepositoryFinalize_OnlyPendingCanTransition(t *testing.T) {
+	for _, target := range []string{"ready", "failed"} {
+		t.Run(target, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			repo := NewRepository(db)
+			mock.ExpectBegin()
+			mock.ExpectExec(`UPDATE "set_videos" SET .* WHERE .*"id" = .*"status" = .*"deleted_at" IS NULL`).
+				WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectCommit()
+			var err error
+			if target == "ready" {
+				_, err = repo.MarkReady(context.Background(), uuid.New(), 100)
+			} else {
+				err = repo.MarkFailed(context.Background(), uuid.New())
+			}
+			if !errors.Is(err, errNoLongerPending) {
+				t.Fatalf("expected lost transition, got %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

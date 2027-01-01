@@ -51,14 +51,14 @@ func TestLoadUsesOptionalDefaults(t *testing.T) {
 	if cfg.LogLevel != "info" {
 		t.Errorf("LogLevel = %q, want info", cfg.LogLevel)
 	}
-	if cfg.MaxVideoBytes != 500*1024*1024 {
+	if cfg.MaxVideoBytes != 100*1024*1024 {
 		t.Errorf("MaxVideoBytes = %d, want default", cfg.MaxVideoBytes)
 	}
-	if cfg.MaxVideosPerUser != 200 {
-		t.Errorf("MaxVideosPerUser = %d, want 200", cfg.MaxVideosPerUser)
+	if cfg.MaxVideosPerUser != 5 {
+		t.Errorf("MaxVideosPerUser = %d, want 5", cfg.MaxVideosPerUser)
 	}
-	if cfg.MaxVideosPerDay != 50 {
-		t.Errorf("MaxVideosPerDay = %d, want 50", cfg.MaxVideosPerDay)
+	if cfg.MaxVideosPerDay != 10 {
+		t.Errorf("MaxVideosPerDay = %d, want 10", cfg.MaxVideosPerDay)
 	}
 	if cfg.DBMaxOpenConns != 25 {
 		t.Errorf("DBMaxOpenConns = %d, want 25", cfg.DBMaxOpenConns)

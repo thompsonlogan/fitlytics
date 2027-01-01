@@ -100,6 +100,7 @@ export function useUploadSetVideo() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    retry: false,
     mutationFn: async (vars: UploadSetVideoVars): Promise<VideoResponse> => {
       const created: CreateVideoUploadResponse =
         await videosApi.apiSessionsSessionIdSetLogsSetLogIdVideosPost({

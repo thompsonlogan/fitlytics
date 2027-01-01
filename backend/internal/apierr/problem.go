@@ -48,7 +48,13 @@ func Abort(c *gin.Context, status int, detail string) {
 // Respond writes a ProblemDetails response without aborting. Use in handlers
 // where the function returns after writing the error.
 func Respond(c *gin.Context, status int, detail string) {
+	RespondTyped(c, status, "", detail)
+}
+
+// RespondTyped allows clients to distinguish problems with the same HTTP status.
+func RespondTyped(c *gin.Context, status int, problemType, detail string) {
 	c.JSON(status, ProblemDetails{
+		Type:     problemType,
 		Title:    http.StatusText(status),
 		Status:   status,
 		Detail:   detail,

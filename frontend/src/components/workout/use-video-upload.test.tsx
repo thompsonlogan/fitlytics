@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ChangeEvent, ReactNode } from "react"
 
 import { toast } from "sonner"
+import { ResponseError } from "@/services/generated/runtime"
 
 import { useVideoUpload } from "./use-video-upload"
 import { MAX_VIDEO_BYTES, sessionVideosQueryKey } from "@/hooks/use-set-videos"
@@ -115,6 +116,55 @@ describe("useVideoUpload — staging", () => {
 })
 
 describe("useVideoUpload — confirmUpload", () => {
+  it.each([
+    ["urn:fitlytics:video-slots", "All 7 video slots are in use. Replace or delete a clip."],
+    [
+      "urn:fitlytics:video-daily-limit",
+      "You've reached the limit of 3 upload attempts in 24 hours.",
+    ],
+  ])("keeps the file and explains %s with the configured policy", async (type, detail) => {
+    const now = Date.UTC(2026, 11, 31, 23, 59)
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now)
+    try {
+      const daily = type === "urn:fitlytics:video-daily-limit"
+      const response = Response.json(
+        { type, detail },
+        {
+          status: 429,
+          headers: daily ? { "Retry-After": "120" } : undefined,
+        }
+      )
+      uploadMutateAsync.mockRejectedValueOnce(new ResponseError(response))
+      const { result } = renderUseVideoUpload()
+      const file = mp4()
+      act(() => result.current.onPick(pickEvent(file)))
+      await waitFor(() => expect(result.current.staged).toBeDefined())
+      await act(() => result.current.confirmUpload())
+      const localTime = new Date(now + 120000).toLocaleString(undefined, {
+        dateStyle: "short",
+        timeStyle: "medium",
+      })
+      expect(toast.error).toHaveBeenCalledWith(
+        daily ? detail + " Try again at " + localTime + "." : detail
+      )
+      expect(result.current.staged?.file).toBe(file)
+      expect(uploadMutateAsync).toHaveBeenCalledTimes(1)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it("handles proxy throttling without displaying the response body", async () => {
+    uploadMutateAsync.mockRejectedValueOnce(
+      new ResponseError(new Response("<html>proxy</html>", { status: 429 }))
+    )
+    const { result } = renderUseVideoUpload()
+    act(() => result.current.onPick(pickEvent(mp4())))
+    await waitFor(() => expect(result.current.staged).toBeDefined())
+    await act(() => result.current.confirmUpload())
+    expect(toast.error).toHaveBeenCalledWith("Too many requests. Wait a moment and try again.")
+  })
+
   it("does nothing when no file is staged", async () => {
     const { result } = renderUseVideoUpload()
     await act(async () => {
@@ -218,9 +268,7 @@ describe("useVideoUpload — existing video", () => {
   })
 
   it("shows the format warning immediately when playback cannot refresh without a session", () => {
-    const { result, queryClient } = renderUseVideoUpload(
-      withReadyVideo({ sessionId: undefined })
-    )
+    const { result, queryClient } = renderUseVideoUpload(withReadyVideo({ sessionId: undefined }))
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
 
     act(() => result.current.handlePlaybackError("https://r2/old"))

@@ -24,7 +24,7 @@ export function VideoDropZone({
   setDragOver,
   onDrop,
 }: VideoDropZoneProps) {
-  const formats = `${ALLOWED_VIDEO_TYPES.map((t) => t.split("/")[1]?.toUpperCase()).join(", ")} · up to ${fmtBytes(MAX_VIDEO_BYTES)}`
+  const formats = `${ALLOWED_VIDEO_TYPES.map((t) => (t === "video/quicktime" ? "MOV" : t.split("/")[1]?.toUpperCase())).join(", ")} · up to ${fmtBytes(MAX_VIDEO_BYTES)}`
 
   if (isMobile) {
     return (

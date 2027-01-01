@@ -2,8 +2,10 @@ package videos
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -55,7 +57,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 // @Failure      400  {object}  apierr.ProblemDetails  "invalid input"
 // @Failure      401  {object}  apierr.ProblemDetails  "missing or invalid auth token"
 // @Failure      404  {object}  apierr.ProblemDetails  "set log not found"
-// @Failure      429  {object}  apierr.ProblemDetails  "video quota exceeded"
+// @Failure      429  {object}  apierr.ProblemDetails  "urn:fitlytics:video-slots or urn:fitlytics:video-daily-limit (Retry-After in seconds for daily limit)"
 // @Security     BearerAuth
 // @Router       /api/sessions/{sessionId}/set-logs/{setLogId}/videos [post]
 func (h *Handler) CreateUpload(c *gin.Context) {
@@ -240,11 +242,24 @@ func (h *Handler) Delete(c *gin.Context) {
 }
 
 func (h *Handler) writeServiceError(c *gin.Context, op string, err error, attrs ...slog.Attr) {
+	var quota *quotaError
 	switch {
 	case errors.Is(err, apierr.ErrNotFound):
 		apierr.NotFound(c, "video not found")
 	case errors.Is(err, apierr.ErrInvalidInput):
 		apierr.BadRequest(c, err.Error())
+	case errors.As(err, &quota):
+		if quota.retryAfterSeconds > 0 {
+			c.Header("Retry-After", strconv.FormatInt(quota.retryAfterSeconds, 10))
+			apierr.RespondTyped(c, http.StatusTooManyRequests, "urn:fitlytics:video-daily-limit",
+				fmt.Sprintf("You've reached the limit of %d upload attempts in 24 hours.", quota.limit))
+			return
+		}
+		detail := fmt.Sprintf("All %d video slots are in use. Replace or delete a clip.", quota.limit)
+		if quota.aboveLimit {
+			detail = fmt.Sprintf("You have more than %d videos. Delete clips to get back within your limit.", quota.limit)
+		}
+		apierr.RespondTyped(c, http.StatusTooManyRequests, "urn:fitlytics:video-slots", detail)
 	case errors.Is(err, ErrQuotaExceeded):
 		apierr.TooManyRequests(c, "video quota exceeded")
 	default:

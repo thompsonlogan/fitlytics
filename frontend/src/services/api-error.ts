@@ -18,14 +18,20 @@ export function isFieldValidationError(err: unknown): err is ResponseError {
   )
 }
 
-export async function readApiErrorMessage(err: unknown): Promise<string | undefined> {
-  if (isResponseError(err)) {
-    try {
-      const body = (await err.response.clone().json()) as { error?: string }
-      return body.error
-    } catch {
-      return undefined
-    }
+export async function readApiProblem(err: unknown) {
+  if (!isResponseError(err)) return undefined
+  try {
+    const body: unknown = await err.response.clone().json()
+    if (!body || typeof body !== "object") return undefined
+    const type = "type" in body && typeof body.type === "string" ? body.type : undefined
+    const detail = "detail" in body && typeof body.detail === "string" ? body.detail : undefined
+    const legacy = "error" in body && typeof body.error === "string" ? body.error : undefined
+    return { type, detail: detail || legacy }
+  } catch {
+    return undefined
   }
-  return undefined
+}
+
+export async function readApiErrorMessage(err: unknown): Promise<string | undefined> {
+  return (await readApiProblem(err))?.detail
 }

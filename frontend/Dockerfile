@@ -18,7 +18,7 @@ COPY . .
 # baked at build time, not read at runtime. Same-origin in prod: leave the API
 # base empty so the SPA calls /api and /auth, which nginx proxies to the backend.
 ARG VITE_API_BASE_URL=""
-ARG VITE_MAX_VIDEO_BYTES="524288000"
+ARG VITE_MAX_VIDEO_BYTES="104857600"
 ARG VITE_ALLOWED_VIDEO_TYPES="video/mp4,video/quicktime,video/webm"
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
     VITE_MAX_VIDEO_BYTES=$VITE_MAX_VIDEO_BYTES \
