@@ -1,11 +1,8 @@
 package videos
 
 import (
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -41,12 +38,13 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.POST("/videos/:videoId/finalize", h.Finalize)
 	rg.PATCH("/videos/:videoId", h.UpdateNote)
 	rg.DELETE("/videos/:videoId", h.Delete)
+	rg.DELETE("/video-uploads/:attemptId", h.Cancel)
 }
 
 // CreateUpload reserves a direct-to-storage upload for a set's video.
 //
 // @Summary      Reserve a video upload for a set
-// @Description  Validates the declared content type and size against the configured limits, enforces per-user/per-day quotas, replaces any existing video on the set, and returns a one-time presigned PUT the client uploads to directly. The set log must roll up to a session owned by the caller and matching the path session id.
+// @Description  Reserve a staged upload. Reuse request_id only for identical retries. A replacement takes effect at successful finalization.
 // @Tags         Videos
 // @Accept       json
 // @Produce      json
@@ -57,6 +55,8 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 // @Failure      400  {object}  apierr.ProblemDetails  "invalid input"
 // @Failure      401  {object}  apierr.ProblemDetails  "missing or invalid auth token"
 // @Failure      404  {object}  apierr.ProblemDetails  "set log not found"
+// @Failure      409  {object}  apierr.ProblemDetails  "For a pending upload, confirm replacement and retry with X-Pending-Upload-ID as replace_pending_id."
+// @Failure      503  {object}  apierr.ProblemDetails  "uploads paused"
 // @Failure      429  {object}  apierr.ProblemDetails  "urn:fitlytics:video-slots or urn:fitlytics:video-daily-limit (Retry-After in seconds for daily limit)"
 // @Security     BearerAuth
 // @Router       /api/sessions/{sessionId}/set-logs/{setLogId}/videos [post]
@@ -84,6 +84,7 @@ func (h *Handler) CreateUpload(c *gin.Context) {
 		h.writeServiceError(c, "create video upload", err, slog.String("set_log_id", setLogID.String()), slog.String("user_id", principal.User.ID.String()))
 		return
 	}
+	c.Header("Cache-Control", "private, no-store")
 	c.JSON(http.StatusCreated, resp)
 }
 
@@ -152,12 +153,14 @@ func (h *Handler) MarkReviewed(c *gin.Context) {
 // Finalize verifies an upload landed and marks it ready.
 //
 // @Summary      Finalize a set video upload
-// @Description  Called after the client finishes the direct upload. Verifies the object exists and is within the size limit (deleting and rejecting it otherwise), marks the video ready, and returns it with a playback URL.
+// @Description  Verify a staged upload and atomically publish it. Retry using the same video ID.
 // @Tags         Videos
 // @Produce      json
 // @Param        videoId  path      string  true  "Video UUID"  Format(uuid)
 // @Success      200  {object}  VideoResponse
-// @Failure      400  {object}  apierr.ProblemDetails  "upload missing or too large"
+// @Failure      400  {object}  apierr.ProblemDetails  "invalid object"
+// @Failure      409  {object}  apierr.ProblemDetails  "terminal or busy upload"
+// @Failure      503  {object}  apierr.ProblemDetails  "retry verification"
 // @Failure      401  {object}  apierr.ProblemDetails  "missing or invalid auth token"
 // @Failure      404  {object}  apierr.ProblemDetails  "video not found"
 // @Security     BearerAuth
@@ -241,30 +244,23 @@ func (h *Handler) Delete(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func (h *Handler) writeServiceError(c *gin.Context, op string, err error, attrs ...slog.Attr) {
-	var quota *quotaError
-	switch {
-	case errors.Is(err, apierr.ErrNotFound):
-		apierr.NotFound(c, "video not found")
-	case errors.Is(err, apierr.ErrInvalidInput):
-		apierr.BadRequest(c, err.Error())
-	case errors.As(err, &quota):
-		if quota.retryAfterSeconds > 0 {
-			c.Header("Retry-After", strconv.FormatInt(quota.retryAfterSeconds, 10))
-			apierr.RespondTyped(c, http.StatusTooManyRequests, "urn:fitlytics:video-daily-limit",
-				fmt.Sprintf("You've reached the limit of %d upload attempts in 24 hours.", quota.limit))
-			return
-		}
-		detail := fmt.Sprintf("All %d video slots are in use. Replace or delete a clip.", quota.limit)
-		if quota.aboveLimit {
-			detail = fmt.Sprintf("You have more than %d videos. Delete clips to get back within your limit.", quota.limit)
-		}
-		apierr.RespondTyped(c, http.StatusTooManyRequests, "urn:fitlytics:video-slots", detail)
-	case errors.Is(err, ErrQuotaExceeded):
-		apierr.TooManyRequests(c, "video quota exceeded")
-	default:
-		logAttrs := append([]slog.Attr{slog.Any("error", err)}, attrs...)
-		h.log.LogAttrs(c.Request.Context(), slog.LevelError, op+" failed", logAttrs...)
-		apierr.InternalServerError(c, "internal server error")
+// Cancel retires an unfinished attempt.
+// @Summary Cancel an upload
+// @Tags Videos
+// @Param attemptId path string true "Attempt UUID" Format(uuid)
+// @Success 204 "canceled"
+// @Failure 400,401,404,409 {object} apierr.ProblemDetails
+// @Security BearerAuth
+// @Router /api/video-uploads/{attemptId} [delete]
+func (h *Handler) Cancel(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("attemptId"))
+	if err != nil {
+		apierr.BadRequest(c, "invalid attempt id")
+		return
 	}
+	if err := h.service.Cancel(c.Request.Context(), id, auth.MustPrincipal(c).User.ID); err != nil {
+		h.writeServiceError(c, "cancel upload", err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

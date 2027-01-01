@@ -45,6 +45,18 @@ export interface CreateVideoUploadRequest {
     note?: string;
     /**
      * 
+     * @type {string}
+     * @memberof CreateVideoUploadRequest
+     */
+    replacePendingId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateVideoUploadRequest
+     */
+    requestId?: string;
+    /**
+     * 
      * @type {number}
      * @memberof CreateVideoUploadRequest
      */
@@ -75,6 +87,8 @@ export function CreateVideoUploadRequestFromJSONTyped(json: any, ignoreDiscrimin
         'durationSec': json['duration_sec'] == null ? undefined : json['duration_sec'],
         'filename': json['filename'],
         'note': json['note'] == null ? undefined : json['note'],
+        'replacePendingId': json['replace_pending_id'] == null ? undefined : json['replace_pending_id'],
+        'requestId': json['request_id'] == null ? undefined : json['request_id'],
         'sizeBytes': json['size_bytes'],
     };
 }
@@ -94,6 +108,8 @@ export function CreateVideoUploadRequestToJSONTyped(value?: CreateVideoUploadReq
         'duration_sec': value['durationSec'],
         'filename': value['filename'],
         'note': value['note'],
+        'replace_pending_id': value['replacePendingId'],
+        'request_id': value['requestId'],
         'size_bytes': value['sizeBytes'],
     };
 }

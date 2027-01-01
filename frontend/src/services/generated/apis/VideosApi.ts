@@ -44,6 +44,10 @@ export interface ApiSessionsSessionIdVideosGetRequest {
     sessionId: string;
 }
 
+export interface ApiVideoUploadsAttemptIdDeleteRequest {
+    attemptId: string;
+}
+
 export interface ApiVideosVideoIdDeleteRequest {
     videoId: string;
 }
@@ -67,7 +71,7 @@ export interface ApiVideosVideoIdReviewedPostRequest {
 export class VideosApi extends runtime.BaseAPI {
 
     /**
-     * Validates the declared content type and size against the configured limits, enforces per-user/per-day quotas, replaces any existing video on the set, and returns a one-time presigned PUT the client uploads to directly. The set log must roll up to a session owned by the caller and matching the path session id.
+     * Reserve a staged upload. Reuse request_id only for identical retries. A replacement takes effect at successful finalization.
      * Reserve a video upload for a set
      */
     async apiSessionsSessionIdSetLogsSetLogIdVideosPostRaw(requestParameters: ApiSessionsSessionIdSetLogsSetLogIdVideosPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CreateVideoUploadResponse>> {
@@ -114,7 +118,7 @@ export class VideosApi extends runtime.BaseAPI {
     }
 
     /**
-     * Validates the declared content type and size against the configured limits, enforces per-user/per-day quotas, replaces any existing video on the set, and returns a one-time presigned PUT the client uploads to directly. The set log must roll up to a session owned by the caller and matching the path session id.
+     * Reserve a staged upload. Reuse request_id only for identical retries. A replacement takes effect at successful finalization.
      * Reserve a video upload for a set
      */
     async apiSessionsSessionIdSetLogsSetLogIdVideosPost(requestParameters: ApiSessionsSessionIdSetLogsSetLogIdVideosPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CreateVideoUploadResponse> {
@@ -162,6 +166,42 @@ export class VideosApi extends runtime.BaseAPI {
     }
 
     /**
+     * Cancel an upload
+     */
+    async apiVideoUploadsAttemptIdDeleteRaw(requestParameters: ApiVideoUploadsAttemptIdDeleteRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['attemptId'] == null) {
+            throw new runtime.RequiredError(
+                'attemptId',
+                'Required parameter "attemptId" was null or undefined when calling apiVideoUploadsAttemptIdDelete().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // BearerAuth authentication
+        }
+
+        const response = await this.request({
+            path: `/api/video-uploads/{attemptId}`.replace(`{${"attemptId"}}`, encodeURIComponent(String(requestParameters['attemptId']))),
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Cancel an upload
+     */
+    async apiVideoUploadsAttemptIdDelete(requestParameters: ApiVideoUploadsAttemptIdDeleteRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.apiVideoUploadsAttemptIdDeleteRaw(requestParameters, initOverrides);
+    }
+
+    /**
      * Soft-deletes the row and purges the stored object.
      * Delete a set video
      */
@@ -200,7 +240,7 @@ export class VideosApi extends runtime.BaseAPI {
     }
 
     /**
-     * Called after the client finishes the direct upload. Verifies the object exists and is within the size limit (deleting and rejecting it otherwise), marks the video ready, and returns it with a playback URL.
+     * Verify a staged upload and atomically publish it. Retry using the same video ID.
      * Finalize a set video upload
      */
     async apiVideosVideoIdFinalizePostRaw(requestParameters: ApiVideosVideoIdFinalizePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<VideoResponse>> {
@@ -230,7 +270,7 @@ export class VideosApi extends runtime.BaseAPI {
     }
 
     /**
-     * Called after the client finishes the direct upload. Verifies the object exists and is within the size limit (deleting and rejecting it otherwise), marks the video ready, and returns it with a playback URL.
+     * Verify a staged upload and atomically publish it. Retry using the same video ID.
      * Finalize a set video upload
      */
     async apiVideosVideoIdFinalizePost(requestParameters: ApiVideosVideoIdFinalizePostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<VideoResponse> {

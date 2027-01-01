@@ -93,7 +93,7 @@ func main() {
 		log.Error("R2 storage setup failed", "error", err)
 		os.Exit(1)
 	}
-	log.Info("set video uploads enabled", "bucket", cfg.R2Bucket)
+	log.Info("set video uploads", "enabled", cfg.VideoUploadsEnabled)
 
 	router := server.NewRouter(server.Dependencies{
 		DB:               db,
@@ -103,9 +103,10 @@ func main() {
 		AuthBypassUserID: bypassUserID,
 		VideoStore:       videoStore,
 		VideoLimits: videos.Limits{
-			MaxBytes:   cfg.MaxVideoBytes,
-			MaxPerUser: cfg.MaxVideosPerUser,
-			MaxPerDay:  cfg.MaxVideosPerDay,
+			UploadsEnabled: cfg.VideoUploadsEnabled,
+			MaxBytes:       cfg.MaxVideoBytes,
+			MaxPerUser:     cfg.MaxVideosPerUser,
+			MaxPerDay:      cfg.MaxVideosPerDay,
 		},
 		Auth: handlers.AuthDeps{
 			ClientID:    cfg.WorkOSClientID,

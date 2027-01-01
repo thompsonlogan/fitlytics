@@ -18,14 +18,18 @@ type PresignedUpload struct {
 	Headers map[string]string `json:"headers"`
 }
 
+var ErrSourceChanged = errors.New("storage: upload changed")
+
 type HeadResult struct {
+	ETag        string
 	SizeBytes   int64
 	ContentType string
 }
 
 type ObjectStore interface {
-	PresignPut(ctx context.Context, key, contentType string, size int64, ttl time.Duration) (PresignedUpload, error)
+	PresignPut(ctx context.Context, key, contentType string, size int64, expiresAt time.Time) (PresignedUpload, error)
 	PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error)
 	Head(ctx context.Context, key string) (HeadResult, error)
+	Copy(ctx context.Context, source, destination, etag string) error
 	Delete(ctx context.Context, key string) error
 }

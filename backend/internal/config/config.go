@@ -21,18 +21,19 @@ type Config struct {
 	WorkOSAPIKey   string
 	WorkOSClientID string
 	// JWKSURL and JWTIssuer are derived from WorkOSClientID unless explicitly overridden.
-	JWKSURL           string
-	JWTIssuer         string
-	WorkOSRedirectURI string
-	AppURL            string
-	AuthBypassUserID  string
-	R2Endpoint        string
-	R2Bucket          string
-	R2AccessKeyID     string
-	R2SecretAccessKey string
-	MaxVideoBytes     int64
-	MaxVideosPerUser  int
-	MaxVideosPerDay   int
+	JWKSURL             string
+	JWTIssuer           string
+	WorkOSRedirectURI   string
+	AppURL              string
+	AuthBypassUserID    string
+	R2Endpoint          string
+	R2Bucket            string
+	R2AccessKeyID       string
+	R2SecretAccessKey   string
+	VideoUploadsEnabled bool
+	MaxVideoBytes       int64
+	MaxVideosPerUser    int
+	MaxVideosPerDay     int
 
 	DBMaxOpenConns    int
 	DBMaxIdleConns    int
@@ -45,6 +46,10 @@ func Load() (Config, error) {
 	_ = godotenv.Load()
 
 	var invalid []string
+	enabled, err := strconv.ParseBool(env("VIDEO_UPLOADS_ENABLED", "false"))
+	if err != nil {
+		invalid = append(invalid, "VIDEO_UPLOADS_ENABLED must be a boolean")
+	}
 	maxVideoBytes, err := envInt64("MAX_VIDEO_BYTES", 100*1024*1024) // 100 MiB
 	if err != nil {
 		invalid = append(invalid, err.Error())
@@ -84,13 +89,14 @@ func Load() (Config, error) {
 		AppURL:            env("APP_URL", ""),
 		AuthBypassUserID:  env("AUTH_BYPASS_USER_ID", ""),
 
-		R2Endpoint:        env("R2_ENDPOINT", ""),
-		R2Bucket:          env("R2_BUCKET", ""),
-		R2AccessKeyID:     env("R2_ACCESS_KEY_ID", ""),
-		R2SecretAccessKey: env("R2_SECRET_ACCESS_KEY", ""),
-		MaxVideoBytes:     maxVideoBytes,
-		MaxVideosPerUser:  maxVideosPerUser,
-		MaxVideosPerDay:   maxVideosPerDay,
+		R2Endpoint:          env("R2_ENDPOINT", ""),
+		R2Bucket:            env("R2_BUCKET", ""),
+		R2AccessKeyID:       env("R2_ACCESS_KEY_ID", ""),
+		R2SecretAccessKey:   env("R2_SECRET_ACCESS_KEY", ""),
+		VideoUploadsEnabled: enabled,
+		MaxVideoBytes:       maxVideoBytes,
+		MaxVideosPerUser:    maxVideosPerUser,
+		MaxVideosPerDay:     maxVideosPerDay,
 
 		DBMaxOpenConns:    dbMaxOpen,
 		DBMaxIdleConns:    dbMaxIdle,

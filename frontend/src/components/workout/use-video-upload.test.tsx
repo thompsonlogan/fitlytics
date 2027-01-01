@@ -277,6 +277,17 @@ describe("useVideoUpload — existing video", () => {
     expect(result.current.erroredSrc).toBe("https://r2/old")
   })
 
+  it("keeps replacement notes off the saved clip when discarding", async () => {
+    const { result } = renderUseVideoUpload(withReadyVideo())
+    act(() => result.current.onPick(pickEvent(mp4())))
+    await waitFor(() => expect(result.current.staged).toBeDefined())
+    act(() => result.current.setNoteDraft("replacement"))
+    act(() => result.current.commitNote())
+    act(() => result.current.discardStaged(0))
+    expect(result.current.noteValue).toBe("")
+    expect(updateNoteMutate).not.toHaveBeenCalled()
+  })
+
   it("saves a changed note but skips an unchanged one", async () => {
     const { result } = renderUseVideoUpload(withReadyVideo())
 
@@ -298,6 +309,34 @@ describe("useVideoUpload — existing video", () => {
 })
 
 describe("useVideoUpload — close", () => {
+  it("keeps the transfer running until dismissal is confirmed", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const onOpenChange = vi.fn()
+    uploadMutateAsync.mockImplementationOnce(
+      ({ signal }) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+    )
+    const { result } = renderUseVideoUpload(makeOpts({ onOpenChange }))
+    act(() => result.current.onPick(pickEvent(mp4())))
+    await waitFor(() => expect(result.current.staged).toBeDefined())
+    let upload!: Promise<void>
+    act(() => {
+      upload = result.current.confirmUpload()
+    })
+    await waitFor(() => expect(uploadMutateAsync).toHaveBeenCalledTimes(1))
+    const { signal } = uploadMutateAsync.mock.calls[0][0]
+    act(() => result.current.handleOpenChange(false))
+    expect(signal.aborted).toBe(false)
+    expect(onOpenChange).not.toHaveBeenCalled()
+    await act(async () => {
+      result.current.handleOpenChange(false)
+      await upload
+    })
+    expect(signal.aborted).toBe(true)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    confirm.mockRestore()
+  })
+
   it("drops staged files and notifies the parent on close", async () => {
     const onOpenChange = vi.fn()
     const { result } = renderUseVideoUpload(makeOpts({ onOpenChange }))

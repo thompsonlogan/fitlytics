@@ -117,6 +117,9 @@ func run() error {
 	// Set videos hang off a set_log but are queried directly (no nav field), so
 	// no gen.FieldRelate is needed — just generate the model + include it below.
 	setVideo := g.GenerateModel("set_videos", softDelete)
+	videoUpload := g.GenerateModel("video_upload_attempts")
+	videoObject := g.GenerateModel("video_objects")
+	videoDelete := g.GenerateModel("video_delete_jobs")
 
 	sessionExercise := g.GenerateModel("session_exercises",
 		// FK convention matches (session_exercise_id -> SessionExerciseID); no override needed.
@@ -160,7 +163,7 @@ func run() error {
 
 	g.ApplyBasic(
 		exercise, user, equipment, exerciseEquipment, coachAthlete, coachNote,
-		setLog, setVideo, sessionExercise, session,
+		setLog, setVideo, videoUpload, videoObject, videoDelete, sessionExercise, session,
 		programSet, programSetGroup, programExercise, programDay, programWeek,
 		programBlock, program,
 	)

@@ -78,6 +78,7 @@ export function VideoUploadDialog({
     handleOpenChange,
     handleRemove,
     confirmUpload,
+    cancelUpload,
     discardStaged,
     removing,
     submitting,
@@ -174,6 +175,7 @@ export function VideoUploadDialog({
               </span>
             </div>
             <Textarea
+              disabled={isUploading}
               value={noteValue}
               placeholder="How did it feel? e.g. felt heavy, slight knee cave, good bar speed…"
               onChange={(e) => setNoteDraft(e.target.value)}
@@ -191,6 +193,7 @@ export function VideoUploadDialog({
           onRemove={handleRemove}
           onDone={() => handleOpenChange(false)}
           onChooseFile={() => (isMobile ? camRef : fileRef).current?.click()}
+          onCancel={cancelUpload}
           onUpload={() => void confirmUpload()}
           onDiscard={() => discardStaged(setIdx)}
           removing={removing}
@@ -252,6 +255,7 @@ function DialogFooterRow({
   onRemove,
   onDone,
   onChooseFile,
+  onCancel,
   onUpload,
   onDiscard,
   removing,
@@ -263,6 +267,7 @@ function DialogFooterRow({
   onRemove: () => void
   onDone: () => void
   onChooseFile: () => void
+  onCancel: () => void
   onUpload: () => void
   onDiscard: () => void
   removing: boolean
@@ -273,7 +278,9 @@ function DialogFooterRow({
     // the home indicator. Desktop keeps the single inline row.
     <div
       className="flex flex-wrap items-center gap-2 border-t bg-muted/50 px-4 py-3 md:-mx-4 md:-mb-4 md:flex-nowrap md:rounded-b-xl [&>button]:h-11 [&>button]:flex-1 md:[&>button]:h-8 md:[&>button]:flex-none"
-      style={{ paddingBottom: isMobile ? "calc(0.75rem + env(safe-area-inset-bottom))" : undefined }}
+      style={{
+        paddingBottom: isMobile ? "calc(0.75rem + env(safe-area-inset-bottom))" : undefined,
+      }}
     >
       <div className="inline-flex w-full items-center gap-1.5 text-xs text-muted-foreground md:w-auto">
         {status === "ready" ? (
@@ -311,8 +318,8 @@ function DialogFooterRow({
           </Button>
         </>
       ) : status === "uploading" ? (
-        <Button variant="outline" size="sm" disabled>
-          Uploading…
+        <Button variant="outline" size="sm" onClick={onCancel}>
+          Cancel upload
         </Button>
       ) : status === "staged" ? (
         <>

@@ -128,6 +128,7 @@ Optional:
 | `HTTP_PORT` | API port (default `8080`) |
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` (default `info`) |
 | `AUTH_BYPASS_USER_ID` | Skip WorkOS auth in dev — set to a `users.id` UUID |
+| `VIDEO_UPLOADS_ENABLED` | Issue new staging grants (default `false`, see `.plan/DEPLOYMENT.md`) |
 | `MAX_VIDEO_BYTES` | Per-upload size cap in bytes (default `104857600` = 100 MiB) |
 | `MAX_VIDEOS_PER_USER` | Max active videos per user (default `5`) |
 | `MAX_VIDEOS_PER_DAY` | Max accepted upload reservations per user per rolling 24h (default `10`) |
@@ -135,7 +136,7 @@ Optional:
 | `DB_MAX_IDLE_CONNS` | Max idle DB connections; must not exceed open (default `5`) |
 | `DB_CONN_MAX_LIFETIME_MINUTES` | Recycle a connection after this many minutes (default `60`) |
 
-> Set videos require all four `R2_*` vars; the API fails to start if any is missing. The bucket must be private with a CORS rule allowing PUT/GET from `APP_URL`.
+> Set videos require all four `R2_*` vars; the API fails to start if any is missing. The bucket must be private with a CORS rule allowing PUT/GET from `APP_URL` with `Content-Type` and `If-None-Match`.
 
 ## Frontend
 

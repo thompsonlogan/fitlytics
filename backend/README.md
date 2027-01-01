@@ -141,17 +141,12 @@ Optional:
 | `HTTP_PORT` | `8080` | API listen port |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `AUTH_BYPASS_USER_ID` | — | Skip JWT auth in dev (set to a `users.id` UUID) |
+| `VIDEO_UPLOADS_ENABLED` | `false` | Allow new upload grants and retries of reservations |
 | `MAX_VIDEO_BYTES` | `104857600` | Per-upload size cap in bytes (100 MiB) |
 | `MAX_VIDEOS_PER_USER` | `5` | Max active videos per user |
 | `MAX_VIDEOS_PER_DAY` | `10` | Max accepted upload reservations per rolling 24h |
 
-Pending and ready videos use a slot across all workouts. At the limit, users can
-replace a clip. Above it, they must delete clips first. Replacements, failed
-uploads and deleted videos still count toward the rolling 24-hour limit.
-
-Before lowering the file limit, check existing upload sizes and let in-flight
-uploads finish. Match the frontend build argument `VITE_MAX_VIDEO_BYTES` to
-the API runtime setting `MAX_VIDEO_BYTES` and rebuild the frontend.
+See the [deployment plan](../.plan/DEPLOYMENT.md) before enabling uploads.
 
 ## Testing
 
