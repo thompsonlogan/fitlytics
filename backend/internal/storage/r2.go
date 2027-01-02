@@ -52,7 +52,7 @@ func NewR2Store(cfg R2Config) (*R2Store, error) {
 
 func (s *R2Store) PresignPut(ctx context.Context, key, contentType string, size int64, expiresAt time.Time) (PresignedUpload, error) {
 	ttl := time.Until(expiresAt).Truncate(time.Second)
-	if ttl <= 0 || !strings.HasPrefix(key, "staging/") || size <= 0 || contentType == "" {
+	if ttl <= 0 || !strings.HasPrefix(key, StagingPrefix) || size <= 0 || contentType == "" {
 		return PresignedUpload{}, errors.New("invalid staging grant")
 	}
 	in := &s3.PutObjectInput{

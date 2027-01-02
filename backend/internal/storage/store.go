@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+const (
+	StagingPrefix     = "staging/"
+	PermanentPrefix   = "videos/"
+	LegacyUserPrefix  = "users/"
+	LegacyVideoFolder = "set-videos"
+)
+
 var ErrNotFound = errors.New("storage: object not found")
 
 type PresignedUpload struct {

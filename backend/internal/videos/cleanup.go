@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gen/field"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
@@ -35,6 +36,7 @@ type cleanupWorker struct {
 	started time.Time
 }
 
+// RunCleanup polls immediately on API startup and then at the configured interval until shutdown.
 func RunCleanup(ctx context.Context, db *gorm.DB, store storage.CleanupStore, cfg config.VideoCleanup, log *slog.Logger) {
 	// Inventory SQL can contain untrusted object names and continuation tokens.
 	w := cleanupWorker{db: db.Session(&gorm.Session{Logger: logger.Discard}), store: store, cfg: cfg, log: log}
@@ -54,7 +56,9 @@ func RunCleanup(ctx context.Context, db *gorm.DB, store storage.CleanupStore, cf
 
 func (w *cleanupWorker) tick(ctx context.Context) error {
 	if w.started.IsZero() {
-		if err := w.db.WithContext(ctx).Raw("select clock_timestamp()").Scan(&w.started).Error; err != nil {
+		var err error
+		w.started, err = databaseTime(w.db.WithContext(ctx))
+		if err != nil {
 			return err
 		}
 	}
@@ -100,21 +104,22 @@ func (w *cleanupWorker) tick(ctx context.Context) error {
 
 func (w *cleanupWorker) sweep(ctx context.Context) error {
 	return w.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
-		var attempts []generated.VideoUploadAttempt
-		err := db.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("(state = 'pending' and finalize_by <= now()) or (state = 'verifying' and lease_until <= now())").
-			Order("finalize_by").Limit(cleanupBatch).Find(&attempts).Error
+		now, err := databaseTime(db)
 		if err != nil {
 			return err
 		}
-		tx := uploadTx{ctx: ctx, q: query.Use(db)}
-		if err := db.Raw("select now()").Scan(&tx.now).Error; err != nil {
+		tx := uploadTx{ctx: ctx, q: query.Use(db), now: now}
+		a := tx.q.VideoUploadAttempt
+		attempts, err := a.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where(field.Or(field.And(a.State.Eq(models.UploadPending), a.FinalizeBy.Lte(now)),
+				field.And(a.State.Eq(models.UploadVerifying), a.LeaseUntil.Lte(now)))).
+			Order(a.FinalizeBy).Limit(cleanupBatch).Find()
+		if err != nil {
 			return err
 		}
 		for _, a := range attempts {
-			// Avoid racing an owner transaction that has read the attempt but not updated it.
-			var locked bool
-			if err := db.Raw("select pg_try_advisory_xact_lock(hashtextextended(?::text, 0))", a.UserID.String()).Scan(&locked).Error; err != nil {
+			locked, err := tryTransactionLock(db, a.UserID.String())
+			if err != nil {
 				return err
 			}
 			if !locked {
@@ -124,7 +129,7 @@ func (w *cleanupWorker) sweep(ctx context.Context) error {
 			if tx.now.Before(a.FinalizeBy) {
 				state = models.UploadPending
 			}
-			if err := tx.settle(&a, state); err != nil {
+			if err := tx.settle(a, state); err != nil {
 				return err
 			}
 		}
@@ -133,27 +138,31 @@ func (w *cleanupWorker) sweep(ctx context.Context) error {
 }
 
 func (w *cleanupWorker) claim(ctx context.Context) (*generated.VideoDeleteJob, error) {
-	var job generated.VideoDeleteJob
+	var job *generated.VideoDeleteJob
 	err := w.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
-		res := db.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("(state = 'pending' and due_at <= now()) or (state = 'running' and lease_until <= now())").
-			Order("due_at").Limit(1).Find(&job)
-		if res.Error != nil {
-			return res.Error
+		now, err := databaseTime(db)
+		if err != nil {
+			return err
 		}
-		if res.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
+		j := query.Use(db).VideoDeleteJob
+		job, err = j.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where(field.Or(field.And(j.State.Eq(models.VideoDeletePending), j.DueAt.Lte(now)),
+				field.And(j.State.Eq(models.VideoDeleteRunning), j.LeaseUntil.Lte(now)))).
+			Order(j.DueAt).Take()
+		if err != nil {
+			return err
 		}
 		job.Generation++
 		job.State = models.VideoDeleteRunning
-		return db.Model(&job).Clauses(clause.Returning{}).Updates(map[string]any{
-			"generation": job.Generation, "state": job.State, "lease_until": gorm.Expr("now() + interval '1 minute'"),
-		}).Error
+		job.LeaseUntil = ptr(now.Add(cleanupLease))
+		_, err = j.WithContext(ctx).Where(j.StorageKey.Eq(job.StorageKey)).UpdateSimple(
+			j.Generation.Value(job.Generation), j.State.Value(job.State), j.LeaseUntil.Value(*job.LeaseUntil))
+		return err
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
-	return &job, err
+	return job, err
 }
 
 func validUUID(s string) bool {
@@ -162,18 +171,42 @@ func validUUID(s string) bool {
 }
 
 func recognized(o *generated.VideoObject, a *generated.VideoUploadAttempt) bool {
-	p := strings.Split(o.StorageKey, "/")
 	if o.Kind == models.VideoKindStaging {
-		return len(p) == 3 && p[0] == "staging" && p[1] == a.ID.String() && validUUID(p[2]) && o.StorageKey == a.StagingKey
+		if a == nil || o.StorageKey != a.StagingKey {
+			return false
+		}
+		suffix, ok := strings.CutPrefix(o.StorageKey, storage.StagingPrefix+a.ID.String()+"/")
+		return ok && validUUID(suffix)
 	}
-	name, ext, _ := strings.Cut(p[len(p)-1], ".")
-	if !validUUID(name) || (ext != "mp4" && ext != "mov" && ext != "webm") {
+	var prefix string
+	switch o.Kind {
+	case models.VideoKindLegacy:
+		if o.LegacyOwnerID == nil || o.AttemptID != nil {
+			return false
+		}
+		prefix = storage.LegacyUserPrefix + o.LegacyOwnerID.String() + "/" + storage.LegacyVideoFolder + "/"
+	case models.VideoKindPermanent:
+		if a == nil || o.AttemptID == nil || *o.AttemptID != a.ID {
+			return false
+		}
+		prefix = storage.PermanentPrefix + a.ID.String() + "/"
+	default:
 		return false
 	}
-	if o.Kind == models.VideoKindLegacy {
-		return len(p) == 4 && p[0] == "users" && o.LegacyOwnerID != nil && p[1] == o.LegacyOwnerID.String() && p[2] == "set-videos" && o.AttemptID == nil
+	file, ok := strings.CutPrefix(o.StorageKey, prefix)
+	name, ext, hasExt := strings.Cut(file, ".")
+	if !ok || !hasExt || !validUUID(name) || ext == "" {
+		return false
 	}
-	return o.AttemptID != nil && o.Kind == models.VideoKindPermanent && len(p) == 3 && p[0] == "videos" && p[1] == a.ID.String() && allowedContentTypes[a.ContentType] == ext
+	if o.Kind == models.VideoKindPermanent {
+		return allowedContentTypes[a.ContentType] == ext
+	}
+	for _, allowed := range allowedContentTypes {
+		if ext == allowed {
+			return true
+		}
+	}
+	return false
 }
 
 var errUnsafe = errors.New("unsafe video object")
@@ -184,23 +217,31 @@ func (w *cleanupWorker) check(ctx context.Context, job *generated.VideoDeleteJob
 		return err
 	}
 	db := w.db.WithContext(ctx)
-	var o generated.VideoObject
-	if err := db.Where("storage_key = ? and state = 'retired' and delete_after <= now()", job.StorageKey).Take(&o).Error; err != nil {
+	now, err := databaseTime(db)
+	if err != nil {
 		return err
 	}
-	var a generated.VideoUploadAttempt
+	q := query.Use(db)
+	obj := q.VideoObject
+	o, err := obj.WithContext(ctx).Where(obj.StorageKey.Eq(job.StorageKey), obj.State.Eq(models.VideoObjectRetired), obj.DeleteAfter.Lte(now)).Take()
+	if err != nil {
+		return err
+	}
+	var a *generated.VideoUploadAttempt
 	if o.AttemptID != nil {
-		if err := db.First(&a, *o.AttemptID).Error; err != nil {
+		attempts := q.VideoUploadAttempt
+		a, err = attempts.WithContext(ctx).Where(attempts.ID.Eq(*o.AttemptID)).Take()
+		if err != nil {
 			return err
 		}
 		if a.State == models.UploadVerifying || (o.Kind == models.VideoKindStaging && a.State == models.UploadPending) {
 			return errBusy
 		}
 	}
-	if !recognized(&o, &a) {
+	if !recognized(o, a) {
 		return errUnsafe
 	}
-	v := query.Use(db).SetVideo
+	v := q.SetVideo
 	refs, err := v.WithContext(ctx).Where(v.StorageKey.Eq(job.StorageKey)).Count()
 	if err != nil {
 		return err
@@ -208,7 +249,13 @@ func (w *cleanupWorker) check(ctx context.Context, job *generated.VideoDeleteJob
 	if refs != 0 {
 		return errUnsafe
 	}
-	return db.Where("storage_key = ? and generation = ? and state = 'running' and lease_until > now() + interval '20 seconds'", job.StorageKey, job.Generation).Take(&generated.VideoDeleteJob{}).Error
+	now, err = databaseTime(db)
+	if err != nil {
+		return err
+	}
+	j := q.VideoDeleteJob
+	_, err = j.WithContext(ctx).Where(j.StorageKey.Eq(job.StorageKey), j.Generation.Eq(job.Generation), j.State.Eq(models.VideoDeleteRunning), j.LeaseUntil.Gt(now.Add(storageTimeout))).Take()
+	return err
 }
 
 func (w *cleanupWorker) process(ctx context.Context, job *generated.VideoDeleteJob) error {
@@ -249,25 +296,33 @@ func failureCode(err error) string {
 
 func (w *cleanupWorker) ack(ctx context.Context, job *generated.VideoDeleteJob, failure error) error {
 	return w.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
-		j := db.Model(&generated.VideoDeleteJob{}).Where("storage_key = ? and generation = ? and state = 'running' and lease_until > now()", job.StorageKey, job.Generation)
-		changes := map[string]any{"lease_until": nil, "last_failure": nil, "state": models.VideoDeleteDone}
-		if failure != nil {
+		now, err := databaseTime(db)
+		if err != nil {
+			return err
+		}
+		q := query.Use(db)
+		j := q.VideoDeleteJob
+		state := models.VideoDeleteDone
+		changes := []field.AssignExpr{j.LeaseUntil.Null()}
+		if failure == nil {
+			changes = append(changes, j.LastFailure.Null())
+		} else {
 			attempts := job.Attempts
 			if !errors.Is(failure, errBusy) && !errors.Is(failure, errInventory) {
 				attempts++
 			}
-			changes["attempts"] = attempts
-			changes["last_failure"] = failureCode(failure)
-			changes["state"] = models.VideoDeletePending
-			delay := 60 << min(attempts, 7)
-			changes["due_at"] = gorm.Expr("now() + ? * interval '1 second'", delay+rand.IntN(delay/2))
+			state = models.VideoDeletePending
 			if attempts >= 8 || errors.Is(failure, errUnsafe) {
-				changes["state"] = models.VideoDeleteQuarantined
+				state = models.VideoDeleteQuarantined
 			}
+			delay := time.Minute << min(attempts, 7)
+			due := now.Add(delay + rand.N(delay/2))
+			changes = append(changes, j.Attempts.Value(attempts), j.LastFailure.Value(failureCode(failure)), j.DueAt.Value(due))
 		}
-		res := j.Updates(changes)
-		if res.Error != nil {
-			return res.Error
+		changes = append(changes, j.State.Value(state))
+		res, err := j.WithContext(ctx).Where(j.StorageKey.Eq(job.StorageKey), j.Generation.Eq(job.Generation), j.State.Eq(models.VideoDeleteRunning), j.LeaseUntil.Gt(now)).UpdateSimple(changes...)
+		if err != nil {
+			return err
 		}
 		if res.RowsAffected != 1 {
 			return errConflict
@@ -275,7 +330,7 @@ func (w *cleanupWorker) ack(ctx context.Context, job *generated.VideoDeleteJob, 
 		if failure != nil {
 			return nil
 		}
-		o := query.Use(db).VideoObject
+		o := q.VideoObject
 		result, err := o.WithContext(ctx).Where(o.StorageKey.Eq(job.StorageKey), o.State.Eq(models.VideoObjectRetired)).UpdateSimple(o.State.Value(models.VideoObjectDeleted))
 		if err != nil {
 			return err

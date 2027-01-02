@@ -188,7 +188,7 @@ Also remove the downloaded source artifact if it lives elsewhere. The
 - Keep restored test databases isolated from production credentials. Check
   the intended environment, endpoint and private bucket. Preserve attempt,
   ledger, job and inventory records. Verify only `staging/` has one-day expiry.
-- Follow the [inventory procedure](../backend/README.md#video-cleanup-flyway-v5)
+- Follow the [inventory procedure](../.plan/DEPLOYMENT.md#video-cleanup)
   with deletion off. Require a complete scan **started after the restore**.
   Review missing files, changed sizes, unknown keys, late arrivals, open jobs
   and live references. Recover missing bytes separately. Never delete a clip

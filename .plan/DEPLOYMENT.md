@@ -56,7 +56,7 @@ database, WorkOS and R2 settings, production app origin and frontend
    staging first. Never apply it to the entire bucket, `videos/` or legacy
    `users/` keys. Expiration is asynchronous and leaves database jobs intact.
 
-6. Enable cleanup in dry run. Follow the [worker checklist](../backend/README.md#video-cleanup-flyway-v5).
+6. Enable cleanup in dry run. Follow the [worker checklist](#video-cleanup).
    Review a complete inventory, test deletion and restart on disposable staging
    data, then approve a separate clean production run before disabling dry run.
    Deletion and replacement queue objects even while the worker is off.
@@ -85,6 +85,54 @@ of logs and tickets.
 
 After verification, set `VIDEO_UPLOADS_ENABLED=true` on all production API
 instances and redeploy. Confirm a controlled upload succeeds and monitor errors.
+
+## Video cleanup
+
+Start on one API replica. Each enabled replica polls immediately at startup
+and then every `VIDEO_CLEANUP_INTERVAL` (1s to 1h). No cron job is required.
+Each can run 1 to 8 concurrent deletes. Dry run writes inventory reports and
+checkpoints only. In active mode the worker also expires abandoned uploads.
+The API queues removal in the transaction that deletes or replaces the clip.
+Existing signed playback links may work until expiry or physical deletion.
+
+Use a dedicated private bucket per environment. Verify that only
+`staging/{attempt}/{uuid}` matches the one-day rule. Check that
+`videos/{attempt}/{uuid}.mp4` and `users/{owner}/set-videos/{uuid}.mov` do
+not match. Lifecycle expiration cannot settle a reservation. Retain job and
+attempt history for reconciliation, retries and rolling quotas. Quarantined
+objects still consume storage.
+
+1. Enable in dry run. Each replica requires a fresh full scan on startup.
+   The runner lists the dedicated bucket one page per poll and repeats
+   daily. Allow extra polls for a resumed checkpoint. Review these queries
+   privately with the `fitlytics` search path.
+
+   ```sql
+   select id, target, started_at, completed_at, listed, anomalies, stuck, failure
+   from video_inventory_runs order by started_at desc limit 5;
+   select run_id, finding, count(*) from video_inventory_items
+   where finding is not null group by run_id, finding;
+   select state, last_failure, count(*), min(due_at), max(attempts)
+   from video_delete_jobs group by state, last_failure;
+   ```
+
+2. Check the environment, endpoint, bucket, completion, plausible count,
+   zero anomalies, findings and due jobs. Investigate missing or resized
+   clips without removing history. Unknown keys stay untouched. Two complete
+   sightings at least a day apart flag them for manual review. Inspect legacy
+   records separately. Never authorize a prefix delete.
+3. In an isolated staging bucket with disposable data, set the reviewed
+   UUID, disable dry run and restart. Test abandonment, replacement and
+   deletion, then restart during cleanup. Verify the old object disappears,
+   the job reaches `done`, the live clip plays and a slot is reusable.
+   Repeat dry-run review with the production bucket's own UUID before enabling
+   there. A new anomaly requires a new clean approval. Incomplete inventories
+   block deletes. More than 25 late arrivals in one report also block deletes.
+4. Monitor due jobs and stuck counts. Each poll handles up to 25 jobs per
+   replica. Claims expire after one minute. Check permission failures against
+   a disposable object and pause the worker until permissions are verified.
+   Eight failures quarantine a job. Investigate the key and references before
+   any manual retry. Keep cleanup disabled during [restores](../database/BACKUPS.md).
 
 ## Rollback
 

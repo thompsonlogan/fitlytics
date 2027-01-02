@@ -13,6 +13,11 @@ from set_videos v where o.kind = 'legacy' and o.storage_key = v.storage_key and 
 create function queue_removed_video() returns trigger language plpgsql
 set search_path = fitlytics, pg_catalog as $$
 begin
+    -- Normal app deletes already queued the key in uploadTx.remove.
+    if tg_op = 'UPDATE' and exists (
+        select 1 from video_delete_jobs where storage_key = old.storage_key
+    ) then return new; end if;
+
     -- Untracked and unverified rows need inspection, never a guessed identity.
     insert into video_objects(storage_key, kind, size_bytes, state, delete_after)
     values (old.storage_key, 'legacy', nullif(old.size_bytes, 0), 'inspect', now())

@@ -114,7 +114,7 @@ func (s *service) CreateUpload(ctx context.Context, sessionID, setLogID, ownerID
 		UserID:       ownerID,
 		RequestID:    requestID,
 		Fingerprint:  fmt.Sprintf("%x", sha256.Sum256(data)),
-		StagingKey:   fmt.Sprintf("staging/%s/%s", id, uuid.New()),
+		StagingKey:   fmt.Sprintf(storage.StagingPrefix+"%s/%s", id, uuid.New()),
 		ContentType:  in.ContentType,
 		SizeBytes:    in.SizeBytes,
 		OriginalName: &in.Filename,
@@ -174,7 +174,7 @@ func (s *service) verifyAndCopy(ctx context.Context, a *generated.VideoUploadAtt
 	if head.SizeBytes != a.SizeBytes || head.ContentType == "" || head.ContentType != a.ContentType || strings.TrimSpace(head.ETag) == "" {
 		return "", fmt.Errorf("%w: uploaded video does not match the reservation", apierr.ErrInvalidInput)
 	}
-	key := fmt.Sprintf("videos/%s/%s.%s", a.ID, uuid.New(), allowedContentTypes[a.ContentType])
+	key := fmt.Sprintf(storage.PermanentPrefix+"%s/%s.%s", a.ID, uuid.New(), allowedContentTypes[a.ContentType])
 	if err := s.repo.PrepareCopy(ctx, a, key); err != nil {
 		if errors.Is(err, errConflict) || errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", err

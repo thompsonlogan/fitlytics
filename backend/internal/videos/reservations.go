@@ -35,6 +35,20 @@ type uploadTx struct {
 	now time.Time
 }
 
+// Replicas must use the same clock for grants, leases and inventory cutoffs.
+func databaseTime(db *gorm.DB) (time.Time, error) {
+	var now time.Time
+	err := db.Raw("select clock_timestamp()").Scan(&now).Error
+	return now, err
+}
+
+// Use the same PostgreSQL lock namespace as withOwner without waiting while holding row locks.
+func tryTransactionLock(db *gorm.DB, key string) (bool, error) {
+	var locked bool
+	err := db.Raw("select pg_try_advisory_xact_lock(hashtextextended(?::text, 0))", key).Scan(&locked).Error
+	return locked, err
+}
+
 func (r *repository) withOwner(ctx context.Context, owner uuid.UUID, fn func(*uploadTx) error) error {
 	return r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		// Read database time after the advisory lock wait. PostgreSQL now() predates it.
@@ -353,9 +367,25 @@ func (tx *uploadTx) enqueue(key string, due time.Time) error {
 }
 
 func (tx *uploadTx) remove(row *generated.SetVideo) error {
-	v := tx.q.SetVideo
-	if _, err := v.WithContext(tx.ctx).Where(v.ID.Eq(row.ID)).Delete(); err != nil {
+	o := tx.q.VideoObject
+	obj, err := o.WithContext(tx.ctx).Where(o.StorageKey.Eq(row.StorageKey), o.State.Eq(models.VideoObjectLive)).Take()
+	if err != nil {
 		return err
+	}
+	due := tx.now
+	if obj.DeleteAfter.After(due) {
+		due = obj.DeleteAfter
+	}
+	if err := tx.enqueue(row.StorageKey, due); err != nil {
+		return err
+	}
+	v := tx.q.SetVideo
+	result, err := v.WithContext(tx.ctx).Where(v.ID.Eq(row.ID)).Delete()
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected != 1 {
+		return errConflict
 	}
 	return nil
 }

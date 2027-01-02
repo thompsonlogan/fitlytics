@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/thompsonlogan/fitlytics/backend/internal/config"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models"
 	"github.com/thompsonlogan/fitlytics/backend/internal/models/generated"
+	"github.com/thompsonlogan/fitlytics/backend/internal/query"
 	"github.com/thompsonlogan/fitlytics/backend/internal/storage"
 )
 
@@ -338,4 +340,77 @@ func TestCleanupShutdown(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("worker did not stop")
 	}
+}
+
+func TestVideoRemovalQueuePaths(t *testing.T) {
+	for _, direct := range []bool{false, true} {
+		name := "application"
+		if direct {
+			name = "direct soft delete"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newUploadFixture(t)
+			ctx := t.Context()
+			id := f.publish(t, 0)
+			q := query.Use(f.db)
+			v, o, j := q.SetVideo, q.VideoObject, q.VideoDeleteJob
+			row, err := v.WithContext(ctx).Where(v.ID.Eq(id)).Take()
+			requireOK(t, err)
+			if direct {
+				_, err = v.WithContext(ctx).Where(v.ID.Eq(id)).Delete()
+				requireOK(t, err)
+			} else {
+				// The application must enqueue even when the database fallback is absent.
+				requireOK(t, f.db.Exec("alter table set_videos disable trigger queue_video_soft_delete").Error)
+				requireOK(t, f.svc.Delete(ctx, id, f.owner))
+			}
+			_, err = o.WithContext(ctx).Where(o.StorageKey.Eq(row.StorageKey), o.State.Eq(models.VideoObjectRetired)).Take()
+			requireOK(t, err)
+			_, err = j.WithContext(ctx).Where(j.StorageKey.Eq(row.StorageKey), j.State.Eq(models.VideoDeletePending)).Take()
+			requireOK(t, err)
+		})
+	}
+}
+
+func TestRecognizedVideoFormats(t *testing.T) {
+	id := uuid.New()
+	obj := generated.VideoObject{Kind: models.VideoKindPermanent, AttemptID: &id}
+	attempt := generated.VideoUploadAttempt{ID: id}
+	for mime, ext := range allowedContentTypes {
+		attempt.ContentType = mime
+		obj.StorageKey = storage.PermanentPrefix + id.String() + "/" + uuid.NewString() + "." + ext
+		if !recognized(&obj, &attempt) {
+			t.Fatalf("rejected %s", mime)
+		}
+		obj.StorageKey += ".extra"
+		if recognized(&obj, &attempt) {
+			t.Fatal("accepted invalid extension")
+		}
+	}
+}
+
+func TestInventoryMatchingAndRetiredKeys(t *testing.T) {
+	f, w, store := cleanupFixture(t)
+	ctx := t.Context()
+	live, removed := f.publish(t, 0), f.publish(t, 1)
+	requireOK(t, f.svc.Delete(ctx, removed, f.owner))
+	q := query.Use(f.db)
+	o := q.VideoObject
+	objects, err := o.WithContext(ctx).Where(o.Kind.Eq(models.VideoKindPermanent)).Find()
+	requireOK(t, err)
+	var retired string
+	for _, obj := range objects {
+		store.page.Objects = append(store.page.Objects, storage.InventoryObject{Key: obj.StorageKey, Size: *obj.SizeBytes})
+		if *obj.AttemptID == removed {
+			retired = obj.StorageKey
+		}
+	}
+	ageInventory(t, w)
+	requireOK(t, w.tick(ctx))
+	if len(store.deleted) != 1 || store.deleted[0] != retired {
+		t.Fatal("wrong deletion", store.deleted)
+	}
+	v := q.SetVideo
+	_, err = v.WithContext(ctx).Where(v.ID.Eq(live)).Take()
+	requireOK(t, err)
 }
