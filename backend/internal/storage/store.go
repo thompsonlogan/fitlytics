@@ -11,10 +11,8 @@ import (
 )
 
 const (
-	StagingPrefix     = "staging/"
-	PermanentPrefix   = "videos/"
-	LegacyUserPrefix  = "users/"
-	LegacyVideoFolder = "set-videos"
+	StagingPrefix   = "staging/"
+	PermanentPrefix = "videos/"
 )
 
 var ErrNotFound = errors.New("storage: object not found")

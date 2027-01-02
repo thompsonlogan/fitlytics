@@ -42,9 +42,9 @@ database, WorkOS and R2 settings, production app origin and frontend
    drain in-flight transfers and finalizations, inspect pending clips, then
    stop the old writers. If already on V4, stop those writers before V5 too.
 2. Run [production Flyway](../database/docker-compose.prod.yml) once with
-   versioned migrations only. Verify V4 preserves ready clips, imports the
-   last 24 hours of attempts and soft-deletes unfinished legacy rows. Review
-   legacy objects marked `inspect` before considering any removal. Verify V5 installs both deletion triggers and inventory tables.
+   versioned migrations only. Verify V5 installs both deletion triggers and
+   inventory tables. Cleanup only deletes objects tied to upload attempts
+   with matching `staging/` or `videos/` keys. Review unexpected keys manually.
 3. Deploy the backend with grants off. Verify health, login, workout logging,
    playback and deletion with test accounts. Rebuild and deploy the frontend.
 4. Keep R2 private. Verify app-origin CORS for PUT and GET with
@@ -53,8 +53,8 @@ database, WorkOS and R2 settings, production app origin and frontend
 5. Verify that only temporary uploads use `staging/`. Configure an R2
    [lifecycle rule](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
    to expire objects after one day with the exact prefix `staging/`. Test in
-   staging first. Never apply it to the entire bucket, `videos/` or legacy
-   `users/` keys. Expiration is asynchronous and leaves database jobs intact.
+   staging first. Never apply it to the entire bucket, `videos/` or any
+   other prefix. Expiration is asynchronous and leaves database jobs intact.
 
 6. Enable cleanup in dry run. Follow the [worker checklist](#video-cleanup).
    Review a complete inventory, test deletion and restart on disposable staging
@@ -90,17 +90,18 @@ instances and redeploy. Confirm a controlled upload succeeds and monitor errors.
 
 Start on one API replica. Each enabled replica polls immediately at startup
 and then every `VIDEO_CLEANUP_INTERVAL` (1s to 1h). No cron job is required.
-Each can run 1 to 8 concurrent deletes. Dry run writes inventory reports and
-checkpoints only. In active mode the worker also expires abandoned uploads.
+The same worker lists one inventory page per poll while a scan is active.
+Each replica can run 1 to 8 concurrent deletes. Dry run writes inventory
+reports and checkpoints only. In active mode the worker also expires
+abandoned uploads.
 The API queues removal in the transaction that deletes or replaces the clip.
 Existing signed playback links may work until expiry or physical deletion.
 
 Use a dedicated private bucket per environment. Verify that only
-`staging/{attempt}/{uuid}` matches the one-day rule. Check that
-`videos/{attempt}/{uuid}.mp4` and `users/{owner}/set-videos/{uuid}.mov` do
-not match. Lifecycle expiration cannot settle a reservation. Retain job and
-attempt history for reconciliation, retries and rolling quotas. Quarantined
-objects still consume storage.
+`staging/{attempt}/{uuid}` matches the one-day rule. Confirm that
+`videos/{attempt}/{uuid}.mp4` is excluded. Lifecycle expiration cannot settle
+a reservation. Retain job and attempt history for reconciliation, retries and
+rolling quotas. Quarantined objects still consume storage.
 
 1. Enable in dry run. Each replica requires a fresh full scan on startup.
    The runner lists the dedicated bucket one page per poll and repeats
@@ -119,8 +120,8 @@ objects still consume storage.
 2. Check the environment, endpoint, bucket, completion, plausible count,
    zero anomalies, findings and due jobs. Investigate missing or resized
    clips without removing history. Unknown keys stay untouched. Two complete
-   sightings at least a day apart flag them for manual review. Inspect legacy
-   records separately. Never authorize a prefix delete.
+   sightings at least a day apart flag them for manual review. Check records
+   marked `inspect` separately. Never authorize a prefix delete.
 3. In an isolated staging bucket with disposable data, set the reviewed
    UUID, disable dry run and restart. Test abandonment, replacement and
    deletion, then restart during cleanup. Verify the old object disappears,

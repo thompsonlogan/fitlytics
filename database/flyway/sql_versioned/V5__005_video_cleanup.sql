@@ -5,11 +5,6 @@ create index video_delete_lease on video_delete_jobs (lease_until) where state =
 create index video_upload_lease on video_upload_attempts (lease_until) where state = 'verifying';
 create index set_video_live_key on set_videos (storage_key) where deleted_at is null;
 
-alter table video_objects add column legacy_owner_id uuid;
-update video_objects o set legacy_owner_id = v.user_id
-from set_videos v where o.kind = 'legacy' and o.storage_key = v.storage_key and v.status = 'ready'
-    and split_part(v.storage_key, '/', 2) = v.user_id::text;
-
 create function queue_removed_video() returns trigger language plpgsql
 set search_path = fitlytics, pg_catalog as $$
 begin
@@ -20,7 +15,7 @@ begin
 
     -- Untracked and unverified rows need inspection, never a guessed identity.
     insert into video_objects(storage_key, kind, size_bytes, state, delete_after)
-    values (old.storage_key, 'legacy', nullif(old.size_bytes, 0), 'inspect', now())
+    values (old.storage_key, 'permanent', nullif(old.size_bytes, 0), 'inspect', now())
     on conflict (storage_key) do update set state = 'retired', updated_at = now()
         where video_objects.state = 'live';
 

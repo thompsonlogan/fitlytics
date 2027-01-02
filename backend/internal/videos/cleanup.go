@@ -170,43 +170,21 @@ func validUUID(s string) bool {
 	return err == nil && id != uuid.Nil && id.String() == s
 }
 
-func recognized(o *generated.VideoObject, a *generated.VideoUploadAttempt) bool {
-	if o.Kind == models.VideoKindStaging {
-		if a == nil || o.StorageKey != a.StagingKey {
-			return false
-		}
-		suffix, ok := strings.CutPrefix(o.StorageKey, storage.StagingPrefix+a.ID.String()+"/")
-		return ok && validUUID(suffix)
+func recognized(object *generated.VideoObject, attempt *generated.VideoUploadAttempt) bool {
+	if attempt == nil || object.AttemptID == nil || *object.AttemptID != attempt.ID {
+		return false
 	}
-	var prefix string
-	switch o.Kind {
-	case models.VideoKindLegacy:
-		if o.LegacyOwnerID == nil || o.AttemptID != nil {
-			return false
-		}
-		prefix = storage.LegacyUserPrefix + o.LegacyOwnerID.String() + "/" + storage.LegacyVideoFolder + "/"
+	switch object.Kind {
+	case models.VideoKindStaging:
+		suffix, ok := strings.CutPrefix(object.StorageKey, storage.StagingPrefix+attempt.ID.String()+"/")
+		return ok && object.StorageKey == attempt.StagingKey && validUUID(suffix)
 	case models.VideoKindPermanent:
-		if a == nil || o.AttemptID == nil || *o.AttemptID != a.ID {
-			return false
-		}
-		prefix = storage.PermanentPrefix + a.ID.String() + "/"
+		file, ok := strings.CutPrefix(object.StorageKey, storage.PermanentPrefix+attempt.ID.String()+"/")
+		name, extension, _ := strings.Cut(file, ".")
+		return ok && validUUID(name) && extension != "" && allowedContentTypes[attempt.ContentType] == extension
 	default:
 		return false
 	}
-	file, ok := strings.CutPrefix(o.StorageKey, prefix)
-	name, ext, hasExt := strings.Cut(file, ".")
-	if !ok || !hasExt || !validUUID(name) || ext == "" {
-		return false
-	}
-	if o.Kind == models.VideoKindPermanent {
-		return allowedContentTypes[a.ContentType] == ext
-	}
-	for _, allowed := range allowedContentTypes {
-		if ext == allowed {
-			return true
-		}
-	}
-	return false
 }
 
 var errUnsafe = errors.New("unsafe video object")

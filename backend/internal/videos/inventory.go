@@ -27,20 +27,27 @@ const (
 	findingReview      = "manual_review"
 )
 
-func (w *cleanupWorker) authorized(ctx context.Context) error {
-	if w.cfg.DryRun || w.cfg.ApprovedRun == uuid.Nil || w.cfg.Target == "" {
+func (worker *cleanupWorker) authorized(ctx context.Context) error {
+	if worker.cfg.DryRun || worker.cfg.ApprovedRun == uuid.Nil || worker.cfg.Target == "" {
 		return errInventory
 	}
-	now, err := databaseTime(w.db.WithContext(ctx))
+	now, err := databaseTime(worker.db.WithContext(ctx))
 	if err != nil {
 		return err
 	}
-	r := query.Use(w.db).VideoInventoryRun
-	other := r.As("other")
-	fresh := other.WithContext(ctx).Where(other.Target.Eq(w.cfg.Target), other.StartedAt.Gte(w.started), other.CompletedAt.Gt(now.Add(-inventoryFreshness)))
-	unsafe := other.WithContext(ctx).Where(other.StartedAt.GteCol(r.StartedAt), field.Or(
-		other.CompletedAt.IsNull(), other.Anomalies.Gt(0), other.Failure.IsNotNull(), other.Target.Neq(w.cfg.Target)))
-	count, err := r.WithContext(ctx).Where(r.ID.Eq(w.cfg.ApprovedRun), r.Target.Eq(w.cfg.Target), r.CompletedAt.IsNotNull(), gen.Exists(fresh)).Not(gen.Exists(unsafe)).Count()
+	runs := query.Use(worker.db).VideoInventoryRun
+	otherRuns := runs.As("other_runs")
+	recentReport := otherRuns.WithContext(ctx).Where(
+		otherRuns.Target.Eq(worker.cfg.Target),
+		otherRuns.StartedAt.Gte(worker.started),
+		otherRuns.CompletedAt.Gt(now.Add(-inventoryFreshness)),
+	)
+	blockingReport := otherRuns.WithContext(ctx).Where(otherRuns.StartedAt.GteCol(runs.StartedAt), field.Or(
+		otherRuns.CompletedAt.IsNull(), otherRuns.Anomalies.Gt(0), otherRuns.Failure.IsNotNull(), otherRuns.Target.Neq(worker.cfg.Target)))
+	count, err := runs.WithContext(ctx).Where(
+		runs.ID.Eq(worker.cfg.ApprovedRun), runs.Target.Eq(worker.cfg.Target),
+		runs.CompletedAt.IsNotNull(), gen.Exists(recentReport),
+	).Not(gen.Exists(blockingReport)).Count()
 	if err != nil {
 		return err
 	}
@@ -50,15 +57,15 @@ func (w *cleanupWorker) authorized(ctx context.Context) error {
 	return nil
 }
 
-func (w *cleanupWorker) claimPage(ctx context.Context) (*generated.VideoInventoryRun, error) {
+func (worker *cleanupWorker) claimPage(ctx context.Context) (*generated.VideoInventoryRun, error) {
 	var claimed *generated.VideoInventoryRun
-	err := w.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+	err := worker.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		locked, err := tryTransactionLock(db, "fitlytics.video_inventory")
 		if err != nil || !locked {
 			return err
 		}
-		r := query.Use(db).VideoInventoryRun
-		run, err := r.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Order(r.StartedAt.Desc()).Take()
+		runs := query.Use(db).VideoInventoryRun
+		run, err := runs.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Order(runs.StartedAt.Desc()).Take()
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
@@ -67,10 +74,10 @@ func (w *cleanupWorker) claimPage(ctx context.Context) (*generated.VideoInventor
 			return err
 		}
 		if run != nil {
-			if run.Target != w.cfg.Target {
+			if run.Target != worker.cfg.Target {
 				return errInventory
 			}
-			if run.CompletedAt != nil && !run.StartedAt.Before(w.started) && now.Before(run.CompletedAt.Add(inventoryInterval)) {
+			if run.CompletedAt != nil && !run.StartedAt.Before(worker.started) && now.Before(run.CompletedAt.Add(inventoryInterval)) {
 				return nil
 			}
 			if run.LeaseUntil != nil && now.Before(*run.LeaseUntil) {
@@ -78,62 +85,63 @@ func (w *cleanupWorker) claimPage(ctx context.Context) (*generated.VideoInventor
 			}
 		}
 		if run == nil || run.CompletedAt != nil {
-			run = &generated.VideoInventoryRun{ID: uuid.New(), Target: w.cfg.Target, StartedAt: now}
-			if err := r.WithContext(ctx).Create(run); err != nil {
+			run = &generated.VideoInventoryRun{ID: uuid.New(), Target: worker.cfg.Target, StartedAt: now}
+			if err := runs.WithContext(ctx).Create(run); err != nil {
 				return err
 			}
 		}
 		run.Generation++
-		_, err = r.WithContext(ctx).Where(r.ID.Eq(run.ID)).UpdateSimple(r.Generation.Value(run.Generation), r.LeaseUntil.Value(now.Add(cleanupLease)))
+		_, err = runs.WithContext(ctx).Where(runs.ID.Eq(run.ID)).UpdateSimple(runs.Generation.Value(run.Generation), runs.LeaseUntil.Value(now.Add(cleanupLease)))
 		claimed = run
 		return err
 	})
 	return claimed, err
 }
 
-func (w *cleanupWorker) inventory(ctx context.Context) error {
-	run, err := w.claimPage(ctx)
+// Each cleanup poll advances at most one page of the shared inventory.
+func (worker *cleanupWorker) inventory(ctx context.Context) error {
+	run, err := worker.claimPage(ctx)
 	if err != nil || run == nil {
 		return err
 	}
-	work, cancel := context.WithTimeout(ctx, storageTimeout)
-	page, err := w.store.List(work, "", run.CursorToken)
+	listCtx, cancel := context.WithTimeout(ctx, storageTimeout)
+	page, err := worker.store.List(listCtx, "", run.CursorToken)
 	cancel()
 	if err == nil && run.CursorToken != "" && page.Next == run.CursorToken {
 		err = storage.ErrIncomplete
 	}
 	if err == nil {
-		err = w.savePage(ctx, run, page)
+		err = worker.savePage(ctx, run, page)
 	}
 	if err == nil {
 		return nil
 	}
 	// A failed listing is never evidence of absence. Restart on page one.
-	r := query.Use(w.db).VideoInventoryRun
-	_, resetErr := r.WithContext(ctx).Where(r.ID.Eq(run.ID), r.Generation.Eq(run.Generation), r.CompletedAt.IsNull()).
-		UpdateSimple(r.Failure.Value(failureCode(err)), r.CursorToken.Value(""), r.Listed.Value(0), r.LeaseUntil.Null())
+	runs := query.Use(worker.db).VideoInventoryRun
+	_, resetErr := runs.WithContext(ctx).Where(runs.ID.Eq(run.ID), runs.Generation.Eq(run.Generation), runs.CompletedAt.IsNull()).
+		UpdateSimple(runs.Failure.Value(failureCode(err)), runs.CursorToken.Value(""), runs.Listed.Value(0), runs.LeaseUntil.Null())
 	if resetErr != nil {
 		return errors.Join(err, resetErr)
 	}
 	return err
 }
 
-func (w *cleanupWorker) savePage(ctx context.Context, run *generated.VideoInventoryRun, page storage.InventoryPage) error {
+func (worker *cleanupWorker) savePage(ctx context.Context, run *generated.VideoInventoryRun, page storage.InventoryPage) error {
 	// All comparison queries must see the same ledger and live references.
-	return w.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
-		q := query.Use(db)
-		r, i := q.VideoInventoryRun, q.VideoInventoryItem
+	return worker.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		queries := query.Use(db)
+		runs, inventoryItems := queries.VideoInventoryRun, queries.VideoInventoryItem
 		now, err := databaseTime(db)
 		if err != nil {
 			return err
 		}
-		current, err := r.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where(r.ID.Eq(run.ID), r.Generation.Eq(run.Generation), r.LeaseUntil.Gt(now)).Take()
+		current, err := runs.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where(runs.ID.Eq(run.ID), runs.Generation.Eq(run.Generation), runs.LeaseUntil.Gt(now)).Take()
 		if err != nil {
 			return err
 		}
 		if current.Failure != nil {
-			if _, err := i.WithContext(ctx).Where(i.RunID.Eq(run.ID)).Delete(); err != nil {
+			if _, err := inventoryItems.WithContext(ctx).Where(inventoryItems.RunID.Eq(run.ID)).Delete(); err != nil {
 				return err
 			}
 		}
@@ -142,92 +150,109 @@ func (w *cleanupWorker) savePage(ctx context.Context, run *generated.VideoInvent
 			items = append(items, &generated.VideoInventoryItem{RunID: run.ID, StorageKey: item.Key, SizeBytes: &item.Size})
 		}
 		if len(items) > 0 {
-			if err := i.WithContext(ctx).Create(items...); err != nil {
+			if err := inventoryItems.WithContext(ctx).Create(items...); err != nil {
 				return err
 			}
 		}
-		updates := []field.AssignExpr{r.CursorToken.Value(page.Next), r.Listed.Value(run.Listed + int64(len(items))), r.LeaseUntil.Null(), r.Failure.Null()}
+		updates := []field.AssignExpr{
+			runs.CursorToken.Value(page.Next), runs.Listed.Value(run.Listed + int64(len(items))),
+			runs.LeaseUntil.Null(), runs.Failure.Null(),
+		}
 		if page.Next == "" {
-			if err := compareInventory(ctx, q, run, now); err != nil {
+			if err := compareInventory(ctx, queries, run, now); err != nil {
 				return err
 			}
 			completed, err := databaseTime(db)
 			if err != nil {
 				return err
 			}
-			updates = append(updates, r.CompletedAt.Value(completed), r.Anomalies.Value(run.Anomalies), r.Stuck.Value(run.Stuck))
-			w.log.Info("video inventory compared", "run", run.ID, "anomalies", run.Anomalies, "stuck", run.Stuck)
+			updates = append(updates, runs.CompletedAt.Value(completed), runs.Anomalies.Value(run.Anomalies), runs.Stuck.Value(run.Stuck))
+			worker.log.Info("video inventory compared", "run", run.ID, "anomalies", run.Anomalies, "stuck", run.Stuck)
 		}
-		_, err = r.WithContext(ctx).Where(r.ID.Eq(run.ID)).UpdateSimple(updates...)
+		_, err = runs.WithContext(ctx).Where(runs.ID.Eq(run.ID)).UpdateSimple(updates...)
 		return err
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 }
 
 // Apply the first matching finding to each key in the completed listing.
-func compareInventory(ctx context.Context, q *query.Query, run *generated.VideoInventoryRun, now time.Time) error {
-	i, r, o := q.VideoInventoryItem, q.VideoInventoryRun, q.VideoObject
-	v, j, a := q.SetVideo, q.VideoDeleteJob, q.VideoUploadAttempt
-	prev := i.As("previous")
-	prior := prev.WithContext(ctx).Select(prev.StorageKey).Join(&generated.VideoInventoryRun{}, r.ID.EqCol(prev.RunID)).
-		Where(prev.Finding.In(findingUnknown, findingReview), r.Target.Eq(run.Target), r.CompletedAt.Lte(now.Add(-inventoryInterval)))
-	key := gen.Columns{i.StorageKey}
-	objects := func(conds ...gen.Condition) field.Expr {
-		return key.In(o.WithContext(ctx).Select(o.StorageKey).Where(conds...))
+func compareInventory(ctx context.Context, queries *query.Query, run *generated.VideoInventoryRun, now time.Time) error {
+	inventoryItems, runs := queries.VideoInventoryItem, queries.VideoInventoryRun
+	ledger, videos := queries.VideoObject, queries.SetVideo
+	jobs, attempts := queries.VideoDeleteJob, queries.VideoUploadAttempt
+	previousItems := inventoryItems.As("previous")
+
+	previouslyUnknownKeys := previousItems.WithContext(ctx).Select(previousItems.StorageKey).
+		Join(&generated.VideoInventoryRun{}, runs.ID.EqCol(previousItems.RunID)).
+		Where(previousItems.Finding.In(findingUnknown, findingReview), runs.Target.Eq(run.Target), runs.CompletedAt.Lte(now.Add(-inventoryInterval)))
+	inventoryKey := gen.Columns{inventoryItems.StorageKey}
+	inLedger := func(conditions ...gen.Condition) field.Expr {
+		return inventoryKey.In(ledger.WithContext(ctx).Select(ledger.StorageKey).Where(conditions...))
 	}
-	unknown := field.Not(objects())
-	live := key.In(v.WithContext(ctx).Select(v.StorageKey))
-	changedVideo := v.WithContext(ctx).Select(v.StorageKey).Where(v.StorageKey.EqCol(i.StorageKey), v.SizeBytes.NeqCol(i.SizeBytes))
-	changedObject := objects(o.StorageKey.EqCol(i.StorageKey), o.SizeBytes.NeqCol(i.SizeBytes))
-	openJobs := key.In(j.WithContext(ctx).Select(j.StorageKey).Where(j.State.Neq(models.VideoDeleteDone)))
-	active := a.WithContext(ctx).Select(a.ID).Where(a.State.In(models.UploadPending, models.UploadVerifying))
+	untracked := field.Not(inLedger())
+	hasLiveVideo := inventoryKey.In(videos.WithContext(ctx).Select(videos.StorageKey))
+	resizedVideoKeys := videos.WithContext(ctx).Select(videos.StorageKey).
+		Where(videos.StorageKey.EqCol(inventoryItems.StorageKey), videos.SizeBytes.NeqCol(inventoryItems.SizeBytes))
+	ledgerSizeChanged := inLedger(ledger.StorageKey.EqCol(inventoryItems.StorageKey), ledger.SizeBytes.NeqCol(inventoryItems.SizeBytes))
+	hasOpenJob := inventoryKey.In(jobs.WithContext(ctx).Select(jobs.StorageKey).Where(jobs.State.Neq(models.VideoDeleteDone)))
+	activeAttemptIDs := attempts.WithContext(ctx).Select(attempts.ID).Where(attempts.State.In(models.UploadPending, models.UploadVerifying))
+	hasCompletedJob := inventoryKey.In(jobs.WithContext(ctx).Select(jobs.StorageKey).Where(jobs.State.Eq(models.VideoDeleteDone)))
+	deletedBeforeScan := inLedger(ledger.State.Eq(models.VideoObjectDeleted), ledger.UpdatedAt.Lt(run.StartedAt))
+	missingActiveAttempt := field.Or(ledger.AttemptID.IsNull(), gen.Columns{ledger.AttemptID}.NotIn(activeAttemptIDs))
 	rules := []struct {
 		finding string
 		match   field.Expr
 	}{
-		{findingReview, field.And(unknown, key.In(prior))},
-		{findingUnknown, unknown},
-		{"size_changed", field.Or(changedObject, key.In(changedVideo))},
-		{"live_conflict", field.And(objects(o.State.Neq(models.VideoObjectLive)), live)},
-		{findingInspect, objects(o.State.Eq(models.VideoObjectInspect))},
-		{findingLate, field.And(objects(o.State.Eq(models.VideoObjectDeleted), o.UpdatedAt.Lt(run.StartedAt)), key.In(j.WithContext(ctx).Select(j.StorageKey).Where(j.State.Eq(models.VideoDeleteDone))))},
-		{"missing_job", field.And(objects(o.State.Eq(models.VideoObjectRetired)), field.Not(openJobs))},
-		{"invalid_attempt", objects(o.State.Eq(models.VideoObjectReserved), field.Or(o.AttemptID.IsNull(), gen.Columns{o.AttemptID}.NotIn(active)))},
-		{"unreferenced", field.And(objects(o.State.Eq(models.VideoObjectLive)), field.Not(live))},
+		{findingReview, field.And(untracked, inventoryKey.In(previouslyUnknownKeys))},
+		{findingUnknown, untracked},
+		{"size_changed", field.Or(ledgerSizeChanged, inventoryKey.In(resizedVideoKeys))},
+		{"live_conflict", field.And(inLedger(ledger.State.Neq(models.VideoObjectLive)), hasLiveVideo)},
+		{findingInspect, inLedger(ledger.State.Eq(models.VideoObjectInspect))},
+		{findingLate, field.And(deletedBeforeScan, hasCompletedJob)},
+		{"missing_job", field.And(inLedger(ledger.State.Eq(models.VideoObjectRetired)), field.Not(hasOpenJob))},
+		{"invalid_attempt", inLedger(ledger.State.Eq(models.VideoObjectReserved), missingActiveAttempt)},
+		{"unreferenced", field.And(inLedger(ledger.State.Eq(models.VideoObjectLive)), field.Not(hasLiveVideo))},
 	}
 	for _, rule := range rules {
-		if _, err := i.WithContext(ctx).Where(i.RunID.Eq(run.ID), i.Finding.IsNull(), rule.match).UpdateSimple(i.Finding.Value(rule.finding)); err != nil {
+		_, err := inventoryItems.WithContext(ctx).
+			Where(inventoryItems.RunID.Eq(run.ID), inventoryItems.Finding.IsNull(), rule.match).
+			UpdateSimple(inventoryItems.Finding.Value(rule.finding))
+		if err != nil {
 			return err
 		}
 	}
-	if err := recordMissing(ctx, q, run); err != nil {
+	if err := recordMissing(ctx, queries, run); err != nil {
 		return err
 	}
-	if _, err := i.WithContext(ctx).Where(i.RunID.Eq(run.ID), i.Finding.IsNull()).Delete(); err != nil {
+	if _, err := inventoryItems.WithContext(ctx).Where(inventoryItems.RunID.Eq(run.ID), inventoryItems.Finding.IsNull()).Delete(); err != nil {
 		return err
 	}
 	var err error
-	run.Anomalies, err = i.WithContext(ctx).Where(i.RunID.Eq(run.ID), i.Finding.NotIn(findingLate, findingInspect)).Count()
+	run.Anomalies, err = inventoryItems.WithContext(ctx).Where(inventoryItems.RunID.Eq(run.ID), inventoryItems.Finding.NotIn(findingLate, findingInspect)).Count()
 	if err != nil {
 		return err
 	}
-	late, err := i.WithContext(ctx).Where(i.RunID.Eq(run.ID), i.Finding.Eq(findingLate)).Count()
+	lateCount, err := inventoryItems.WithContext(ctx).Where(inventoryItems.RunID.Eq(run.ID), inventoryItems.Finding.Eq(findingLate)).Count()
 	if err != nil {
 		return err
 	}
-	if late > cleanupBatch {
-		run.Anomalies += late
+	if lateCount > cleanupBatch {
+		run.Anomalies += lateCount
 	}
-	run.Stuck, err = j.WithContext(ctx).Where(field.Or(j.State.Eq(models.VideoDeleteQuarantined), field.And(j.State.Neq(models.VideoDeleteDone), j.DueAt.Lt(now.Add(-time.Hour))))).Count()
+	overdue := field.And(jobs.State.Neq(models.VideoDeleteDone), jobs.DueAt.Lt(now.Add(-time.Hour)))
+	run.Stuck, err = jobs.WithContext(ctx).Where(field.Or(jobs.State.Eq(models.VideoDeleteQuarantined), overdue)).Count()
 	return err
 }
 
 // Only clips published before the listing started can be missing from it.
-func recordMissing(ctx context.Context, q *query.Query, run *generated.VideoInventoryRun) error {
-	i, v := q.VideoInventoryItem, q.SetVideo
-	listed := i.WithContext(ctx).Select(i.StorageKey).Where(i.RunID.Eq(run.ID))
-	const batch = 500
+func recordMissing(ctx context.Context, queries *query.Query, run *generated.VideoInventoryRun) error {
+	inventoryItems, videos := queries.VideoInventoryItem, queries.SetVideo
+	listedKeys := inventoryItems.WithContext(ctx).Select(inventoryItems.StorageKey).Where(inventoryItems.RunID.Eq(run.ID))
+	const batchSize = 500
 	for {
-		rows, err := v.WithContext(ctx).Distinct(v.StorageKey).Where(v.Status.Eq(models.VideoReady), v.CreatedAt.Lt(run.StartedAt), gen.Columns{v.StorageKey}.NotIn(listed)).Limit(batch).Find()
+		rows, err := videos.WithContext(ctx).Distinct(videos.StorageKey).Where(
+			videos.Status.Eq(models.VideoReady), videos.CreatedAt.Lt(run.StartedAt),
+			gen.Columns{videos.StorageKey}.NotIn(listedKeys),
+		).Limit(batchSize).Find()
 		if err != nil || len(rows) == 0 {
 			return err
 		}
@@ -235,40 +260,46 @@ func recordMissing(ctx context.Context, q *query.Query, run *generated.VideoInve
 		for _, row := range rows {
 			items = append(items, &generated.VideoInventoryItem{RunID: run.ID, StorageKey: row.StorageKey, Finding: ptr("missing")})
 		}
-		if err := i.WithContext(ctx).Create(items...); err != nil {
+		if err := inventoryItems.WithContext(ctx).Create(items...); err != nil {
 			return err
 		}
-		if len(rows) < batch {
+		if len(rows) < batchSize {
 			return nil
 		}
 	}
 }
 
 // Only reopen an existing tombstone. A listing alone never authorizes deletion.
-func (w *cleanupWorker) requeueLate(ctx context.Context) error {
-	return w.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
-		q := query.Use(db)
-		i, r, o, j := q.VideoInventoryItem, q.VideoInventoryRun, q.VideoObject, q.VideoDeleteJob
-		late := i.WithContext(ctx).Select(i.StorageKey).Join(&generated.VideoInventoryRun{}, r.ID.EqCol(i.RunID)).
-			Where(r.Target.Eq(w.cfg.Target), r.CompletedAt.IsNotNull(), r.Anomalies.Eq(0), r.StartedAt.Gte(w.started), r.StartedAt.GtCol(o.UpdatedAt), i.StorageKey.EqCol(j.StorageKey), i.Finding.Eq(findingLate))
-		rows, err := j.WithContext(ctx).Select(j.StorageKey).Join(&generated.VideoObject{}, o.StorageKey.EqCol(j.StorageKey)).
-			Where(j.State.Eq(models.VideoDeleteDone), o.State.Eq(models.VideoObjectDeleted), gen.Columns{j.StorageKey}.In(late)).
+func (worker *cleanupWorker) requeueLate(ctx context.Context) error {
+	return worker.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		queries := query.Use(db)
+		inventoryItems, runs := queries.VideoInventoryItem, queries.VideoInventoryRun
+		ledger, jobs := queries.VideoObject, queries.VideoDeleteJob
+		lateKeys := inventoryItems.WithContext(ctx).Select(inventoryItems.StorageKey).Join(&generated.VideoInventoryRun{}, runs.ID.EqCol(inventoryItems.RunID)).
+			Where(
+				runs.Target.Eq(worker.cfg.Target), runs.CompletedAt.IsNotNull(), runs.Anomalies.Eq(0),
+				runs.StartedAt.Gte(worker.started), runs.StartedAt.GtCol(ledger.UpdatedAt),
+				inventoryItems.StorageKey.EqCol(jobs.StorageKey), inventoryItems.Finding.Eq(findingLate),
+			)
+		completedJobs, err := jobs.WithContext(ctx).Select(jobs.StorageKey).Join(&generated.VideoObject{}, ledger.StorageKey.EqCol(jobs.StorageKey)).
+			Where(jobs.State.Eq(models.VideoDeleteDone), ledger.State.Eq(models.VideoObjectDeleted), gen.Columns{jobs.StorageKey}.In(lateKeys)).
 			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Limit(cleanupBatch).Find()
-		if err != nil || len(rows) == 0 {
+		if err != nil || len(completedJobs) == 0 {
 			return err
 		}
-		keys := make([]string, 0, len(rows))
-		for _, row := range rows {
+		keys := make([]string, 0, len(completedJobs))
+		for _, row := range completedJobs {
 			keys = append(keys, row.StorageKey)
 		}
 		now, err := databaseTime(db)
 		if err != nil {
 			return err
 		}
-		if _, err := o.WithContext(ctx).Where(o.StorageKey.In(keys...)).UpdateSimple(o.State.Value(models.VideoObjectRetired)); err != nil {
+		if _, err := ledger.WithContext(ctx).Where(ledger.StorageKey.In(keys...)).UpdateSimple(ledger.State.Value(models.VideoObjectRetired)); err != nil {
 			return err
 		}
-		_, err = j.WithContext(ctx).Where(j.StorageKey.In(keys...)).UpdateSimple(j.State.Value(models.VideoDeletePending), j.DueAt.Value(now), j.Attempts.Value(0))
+		_, err = jobs.WithContext(ctx).Where(jobs.StorageKey.In(keys...)).
+			UpdateSimple(jobs.State.Value(models.VideoDeletePending), jobs.DueAt.Value(now), jobs.Attempts.Value(0))
 		return err
 	})
 }

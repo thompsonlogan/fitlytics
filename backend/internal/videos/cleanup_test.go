@@ -39,8 +39,8 @@ func cleanupFixture(t *testing.T) (*uploadFixture, *cleanupWorker, *inventorySto
 	store := &inventoryStore{}
 	w := &cleanupWorker{db: f.db, store: store, cfg: config.VideoCleanup{DryRun: true, Target: "test|local|private", Concurrency: 2}, log: silentLogger()}
 	requireOK(t, w.tick(t.Context()))
-	var run generated.VideoInventoryRun
-	requireOK(t, f.db.First(&run).Error)
+	run, err := query.Use(f.db).VideoInventoryRun.WithContext(t.Context()).Take()
+	requireOK(t, err)
 	w.cfg.ApprovedRun = run.ID
 	w.cfg.DryRun = false
 	requireOK(t, w.authorized(t.Context()))
@@ -67,7 +67,10 @@ func TestCleanupCrashAndLeaseRecovery(t *testing.T) {
 	if j, err := w.claim(ctx); j != nil || err != nil {
 		t.Fatal("double claim", j, err)
 	}
-	requireOK(t, f.db.Model(first).Update("lease_until", time.Now().Add(-time.Minute)).Error)
+	queries := query.Use(f.db)
+	jobs := queries.VideoDeleteJob
+	_, err := jobs.WithContext(ctx).Where(jobs.StorageKey.Eq(first.StorageKey)).UpdateSimple(jobs.LeaseUntil.Value(time.Now().Add(-time.Minute)))
+	requireOK(t, err)
 	next := dueJob(t, w)
 	if next.Generation <= first.Generation {
 		t.Fatal("lease was reused")
@@ -80,11 +83,9 @@ func TestCleanupCrashAndLeaseRecovery(t *testing.T) {
 	if !errors.Is(w.ack(ctx, next, nil), errConflict) {
 		t.Fatal("double ack")
 	}
-	var o generated.VideoObject
-	requireOK(t, f.db.Where("storage_key=?", next.StorageKey).First(&o).Error)
-	if o.State != models.VideoObjectDeleted {
-		t.Fatal(o.State)
-	}
+	objects := queries.VideoObject
+	_, err = objects.WithContext(ctx).Where(objects.StorageKey.Eq(next.StorageKey), objects.State.Eq(models.VideoObjectDeleted)).Take()
+	requireOK(t, err)
 }
 
 func TestSweepAndLateArrival(t *testing.T) {
@@ -92,24 +93,32 @@ func TestSweepAndLateArrival(t *testing.T) {
 	ctx := t.Context()
 	id := f.reserve(t, 0)
 	past := time.Now().Add(-time.Hour)
-	requireOK(t, f.db.Model(&generated.VideoUploadAttempt{ID: id}).Updates(map[string]any{"created_at": past, "grant_expires_at": past, "finalize_by": past}).Error)
+	queries := query.Use(f.db)
+	attempts := queries.VideoUploadAttempt
+	_, err := attempts.WithContext(ctx).Where(attempts.ID.Eq(id)).UpdateSimple(
+		attempts.CreatedAt.Value(past), attempts.GrantExpiresAt.Value(past), attempts.FinalizeBy.Value(past))
+	requireOK(t, err)
 	w.cfg.DryRun = true
 	requireOK(t, w.tick(ctx))
-	var attempt generated.VideoUploadAttempt
-	requireOK(t, f.db.First(&attempt, id).Error)
+	attempt, err := attempts.WithContext(ctx).Where(attempts.ID.Eq(id)).Take()
+	requireOK(t, err)
 	if attempt.State != models.UploadPending {
 		t.Fatal("dry run changed attempt")
 	}
 	w.cfg.DryRun = false
 	requireOK(t, w.tick(ctx))
-	requireOK(t, f.db.First(&attempt, id).Error)
+	attempt, err = attempts.WithContext(ctx).Where(attempts.ID.Eq(id)).Take()
+	requireOK(t, err)
 	if attempt.State != models.UploadExpired || attempt.Note != nil || attempt.OriginalName != nil || len(store.deleted) > 0 {
 		t.Fatal("unsafe sweep")
 	}
 	f.reserve(t, 1)
 	key := attempt.StagingKey
-	requireOK(t, f.db.Model(&generated.VideoObject{}).Where("storage_key=?", key).Update("delete_after", past).Error)
-	requireOK(t, f.db.Model(&generated.VideoDeleteJob{}).Where("storage_key=?", key).Update("due_at", past).Error)
+	objects, jobs := queries.VideoObject, queries.VideoDeleteJob
+	_, err = objects.WithContext(ctx).Where(objects.StorageKey.Eq(key)).UpdateSimple(objects.DeleteAfter.Value(past))
+	requireOK(t, err)
+	_, err = jobs.WithContext(ctx).Where(jobs.StorageKey.Eq(key)).UpdateSimple(jobs.DueAt.Value(past))
+	requireOK(t, err)
 	requireOK(t, w.tick(ctx))
 	if len(store.deleted) != 1 {
 		t.Fatal("eligible staging not removed")
@@ -135,15 +144,17 @@ func TestSweepStaleCopy(t *testing.T) {
 	if _, _, err := f.repo.Claim(ctx, id, f.owner); !errors.Is(err, errBusy) {
 		t.Fatal(err)
 	}
-	requireOK(t, f.db.Model(&generated.VideoUploadAttempt{ID: id}).Update("lease_until", time.Now().Add(-time.Minute)).Error)
+	attempts := query.Use(f.db).VideoUploadAttempt
+	_, err = attempts.WithContext(ctx).Where(attempts.ID.Eq(id)).UpdateSimple(attempts.LeaseUntil.Value(time.Now().Add(-time.Minute)))
+	requireOK(t, err)
 	requireOK(t, w.sweep(ctx))
-	if _, err := f.repo.Finish(ctx, a, key, nil, testLimits()); !errors.Is(err, errConflict) {
-		t.Fatal("stale copy", err)
-	}
+	_, err = attempts.WithContext(ctx).Where(attempts.ID.Eq(id), attempts.State.Eq(models.UploadPending), attempts.LeaseUntil.IsNull()).Take()
+	requireOK(t, err)
 	_, err = f.svc.Finalize(ctx, id, f.owner)
 	requireOK(t, err)
-	var job generated.VideoDeleteJob
-	requireOK(t, f.db.Where("storage_key=?", key).First(&job).Error)
+	jobs := query.Use(f.db).VideoDeleteJob
+	job, err := jobs.WithContext(ctx).Where(jobs.StorageKey.Eq(key)).Take()
+	requireOK(t, err)
 	if !job.DueAt.After(time.Now()) {
 		t.Fatal("lost write grace")
 	}
@@ -155,12 +166,16 @@ func TestCleanupCascade(t *testing.T) {
 	id := f.publish(t, 0)
 	f.publish(t, 1)
 	link := &generated.CoachAthlete{ID: uuid.New(), CoachUserID: f.owner, AthleteUserID: f.owner}
-	requireOK(t, f.db.Create(link).Error)
+	queries := query.Use(f.db)
+	requireOK(t, queries.CoachAthlete.WithContext(ctx).Create(link))
 	note := &generated.CoachNote{ID: uuid.New(), AuthorUserID: f.owner, CoachAthleteID: link.ID, SetVideoID: &id, Body: "keep"}
-	requireOK(t, f.db.Create(note).Error)
-	requireOK(t, f.db.Unscoped().Delete(&generated.SetLog{ID: f.sets[0]}).Error)
-	var saved generated.CoachNote
-	requireOK(t, f.db.First(&saved, note.ID).Error)
+	requireOK(t, queries.CoachNote.WithContext(ctx).Create(note))
+	sets := queries.SetLog
+	_, err := sets.WithContext(ctx).Unscoped().Where(sets.ID.Eq(f.sets[0])).Delete()
+	requireOK(t, err)
+	notes := queries.CoachNote
+	saved, err := notes.WithContext(ctx).Where(notes.ID.Eq(note.ID)).Take()
+	requireOK(t, err)
 	if saved.SetVideoID != nil {
 		t.Fatal("coach note still linked")
 	}
@@ -168,7 +183,9 @@ func TestCleanupCascade(t *testing.T) {
 	if len(store.deleted) != 1 {
 		t.Fatal("parent cascade", store.deleted)
 	}
-	requireOK(t, f.db.Unscoped().Delete(&generated.User{ID: f.owner}).Error)
+	users := queries.User
+	_, err = users.WithContext(ctx).Unscoped().Where(users.ID.Eq(f.owner)).Delete()
+	requireOK(t, err)
 	requireOK(t, w.tick(ctx))
 	if len(store.deleted) != 2 {
 		t.Fatal("user cascade", store.deleted)
@@ -179,10 +196,11 @@ func TestCleanupProtectsLiveAndQuarantinesFailures(t *testing.T) {
 	f, w, store := cleanupFixture(t)
 	ctx := t.Context()
 	id := f.publish(t, 0)
-	var row generated.SetVideo
-	requireOK(t, f.db.First(&row, id).Error)
+	queries := query.Use(f.db)
+	videos, jobs := queries.SetVideo, queries.VideoDeleteJob
 	requireOK(t, f.svc.Delete(ctx, id, f.owner))
-	requireOK(t, f.db.Unscoped().Model(&row).Update("deleted_at", nil).Error)
+	_, err := videos.WithContext(ctx).Unscoped().Where(videos.ID.Eq(id)).UpdateSimple(videos.DeletedAt.Null())
+	requireOK(t, err)
 	requireOK(t, w.tick(ctx))
 	if len(store.deleted) != 0 {
 		t.Fatal("removed referenced object")
@@ -196,15 +214,16 @@ func TestCleanupProtectsLiveAndQuarantinesFailures(t *testing.T) {
 		}
 		job := dueJob(t, w)
 		requireOK(t, w.process(ctx, job))
-		var saved generated.VideoDeleteJob
-		requireOK(t, f.db.Where("storage_key=?", job.StorageKey).First(&saved).Error)
+		saved, err := jobs.WithContext(ctx).Where(jobs.StorageKey.Eq(job.StorageKey)).Take()
+		requireOK(t, err)
 		if int(saved.Attempts) != i || !saved.DueAt.After(time.Now()) || (i == 1 && *saved.LastFailure != "permission") {
 			t.Fatal(saved)
 		}
 		if i == 8 && saved.State != models.VideoDeleteQuarantined {
 			t.Fatal(saved)
 		}
-		requireOK(t, f.db.Model(&saved).Update("due_at", time.Now().Add(-time.Minute)).Error)
+		_, err = jobs.WithContext(ctx).Where(jobs.StorageKey.Eq(job.StorageKey)).UpdateSimple(jobs.DueAt.Value(time.Now().Add(-time.Minute)))
+		requireOK(t, err)
 	}
 	if j, err := w.claim(ctx); j != nil || err != nil {
 		t.Fatal("quarantine", j, err)
@@ -213,7 +232,14 @@ func TestCleanupProtectsLiveAndQuarantinesFailures(t *testing.T) {
 
 func ageInventory(t *testing.T, w *cleanupWorker) {
 	t.Helper()
-	requireOK(t, w.db.Exec("update video_inventory_runs set started_at=started_at-interval '25 hours',completed_at=completed_at-interval '25 hours'").Error)
+	runs := query.Use(w.db).VideoInventoryRun
+	ctx := t.Context()
+	latest, err := runs.WithContext(ctx).Order(runs.StartedAt.Desc()).Take()
+	requireOK(t, err)
+	_, err = runs.WithContext(ctx).Where(runs.ID.Eq(latest.ID)).UpdateSimple(
+		runs.StartedAt.Value(latest.StartedAt.Add(-25*time.Hour)),
+		runs.CompletedAt.Value(latest.CompletedAt.Add(-25*time.Hour)))
+	requireOK(t, err)
 }
 
 func TestInventoryRequiresCompleteMatchingReports(t *testing.T) {
@@ -221,8 +247,10 @@ func TestInventoryRequiresCompleteMatchingReports(t *testing.T) {
 	ctx := t.Context()
 	f.publish(t, 0)
 	changed := f.publish(t, 1)
-	var row generated.SetVideo
-	requireOK(t, f.db.First(&row, changed).Error)
+	queries := query.Use(f.db)
+	videos, items := queries.SetVideo, queries.VideoInventoryItem
+	row, err := videos.WithContext(ctx).Where(videos.ID.Eq(changed)).Take()
+	requireOK(t, err)
 	w.cfg.Target = "restored|other|bucket"
 	if !errors.Is(w.tick(ctx), errInventory) {
 		t.Fatal("environment mismatch")
@@ -244,20 +272,21 @@ func TestInventoryRequiresCompleteMatchingReports(t *testing.T) {
 	if store.cursor != "next" || !errors.Is(w.authorized(ctx), errInventory) {
 		t.Fatal("unsafe inventory")
 	}
-	var findings []generated.VideoInventoryItem
-	requireOK(t, f.db.Order("finding").Find(&findings).Error)
+	findings, err := items.WithContext(ctx).Order(items.Finding).Find()
+	requireOK(t, err)
 	if len(findings) != 3 || *findings[0].Finding != "missing" || *findings[1].Finding != "size_changed" || *findings[2].Finding != "unknown" {
 		t.Fatal("missing findings", findings)
 	}
 	ageInventory(t, w)
 	store.page.Objects = append(store.page.Objects, storage.InventoryObject{Key: "videos/unknown", Size: 12})
 	requireOK(t, w.inventory(ctx))
-	var review generated.VideoInventoryItem
-	requireOK(t, f.db.Where("finding='manual_review'").First(&review).Error)
+	_, err = items.WithContext(ctx).Where(items.Finding.Eq(findingReview)).Take()
+	requireOK(t, err)
 	if len(store.deleted) != 0 {
 		t.Fatal("orphan deleted")
 	}
-	requireOK(t, f.db.First(&row, changed).Error)
+	_, err = videos.WithContext(ctx).Where(videos.ID.Eq(changed)).Take()
+	requireOK(t, err)
 }
 
 func TestCleanupRestartChecksRestoredDatabase(t *testing.T) {
@@ -269,36 +298,6 @@ func TestCleanupRestartChecksRestoredDatabase(t *testing.T) {
 	restarted.started = time.Time{}
 	if !errors.Is(restarted.tick(t.Context()), errInventory) || len(store.deleted) > 0 {
 		t.Fatal("trusted pre-restore report despite missing published clip")
-	}
-}
-
-func TestTriggerPreservesDeadlineAndIdentity(t *testing.T) {
-	f, w, store := cleanupFixture(t)
-	id := f.publish(t, 0)
-	var row generated.SetVideo
-	requireOK(t, f.db.First(&row, id).Error)
-	later := time.Now().Add(time.Hour)
-	requireOK(t, f.db.Model(&generated.VideoObject{}).Where("storage_key=?", row.StorageKey).Update("delete_after", later).Error)
-	requireOK(t, f.svc.Delete(t.Context(), id, f.owner))
-	requireOK(t, f.db.Unscoped().Delete(&row).Error)
-	requireOK(t, w.tick(t.Context()))
-	var job generated.VideoDeleteJob
-	requireOK(t, f.db.Where("storage_key=?", row.StorageKey).First(&job).Error)
-	if job.DueAt.Before(later.Add(-time.Millisecond)) || len(store.deleted) > 0 {
-		t.Fatal("early deletion")
-	}
-	owner := uuid.New()
-	legacy := generated.VideoObject{Kind: models.VideoKindLegacy, StorageKey: "users/" + owner.String() + "/set-videos/" + uuid.NewString() + ".mp4"}
-	if recognized(&legacy, nil) {
-		t.Fatal("unverified legacy")
-	}
-	legacy.LegacyOwnerID = &owner
-	if !recognized(&legacy, nil) {
-		t.Fatal("verified legacy rejected")
-	}
-	legacy.StorageKey += "/other"
-	if recognized(&legacy, nil) {
-		t.Fatal("invalid suffix")
 	}
 }
 
@@ -343,31 +342,37 @@ func TestCleanupShutdown(t *testing.T) {
 }
 
 func TestVideoRemovalQueuePaths(t *testing.T) {
-	for _, direct := range []bool{false, true} {
-		name := "application"
-		if direct {
-			name = "direct soft delete"
-		}
-		t.Run(name, func(t *testing.T) {
-			f := newUploadFixture(t)
+	for _, path := range []string{"application", "direct soft delete"} {
+		t.Run(path, func(t *testing.T) {
+			fixture := newUploadFixture(t)
 			ctx := t.Context()
-			id := f.publish(t, 0)
-			q := query.Use(f.db)
-			v, o, j := q.SetVideo, q.VideoObject, q.VideoDeleteJob
-			row, err := v.WithContext(ctx).Where(v.ID.Eq(id)).Take()
+			id := fixture.publish(t, 0)
+			queries := query.Use(fixture.db)
+			videos, objects, jobs := queries.SetVideo, queries.VideoObject, queries.VideoDeleteJob
+			row, err := videos.WithContext(ctx).Where(videos.ID.Eq(id)).Take()
 			requireOK(t, err)
-			if direct {
-				_, err = v.WithContext(ctx).Where(v.ID.Eq(id)).Delete()
-				requireOK(t, err)
+			deadline := time.Now().Add(time.Hour).Truncate(time.Microsecond)
+			_, err = objects.WithContext(ctx).Where(objects.StorageKey.Eq(row.StorageKey)).UpdateSimple(objects.DeleteAfter.Value(deadline))
+			requireOK(t, err)
+			if path == "application" {
+				// Trigger DDL is outside GORM Gen. Prove the app queues independently.
+				requireOK(t, fixture.db.Exec("alter table set_videos disable trigger queue_video_soft_delete").Error)
+				requireOK(t, fixture.svc.Delete(ctx, id, fixture.owner))
 			} else {
-				// The application must enqueue even when the database fallback is absent.
-				requireOK(t, f.db.Exec("alter table set_videos disable trigger queue_video_soft_delete").Error)
-				requireOK(t, f.svc.Delete(ctx, id, f.owner))
+				_, err = videos.WithContext(ctx).Where(videos.ID.Eq(id)).Delete()
+				requireOK(t, err)
 			}
-			_, err = o.WithContext(ctx).Where(o.StorageKey.Eq(row.StorageKey), o.State.Eq(models.VideoObjectRetired)).Take()
+			_, err = objects.WithContext(ctx).Where(objects.StorageKey.Eq(row.StorageKey), objects.State.Eq(models.VideoObjectRetired)).Take()
 			requireOK(t, err)
-			_, err = j.WithContext(ctx).Where(j.StorageKey.Eq(row.StorageKey), j.State.Eq(models.VideoDeletePending)).Take()
+			pending := func() {
+				t.Helper()
+				_, err := jobs.WithContext(ctx).Where(jobs.StorageKey.Eq(row.StorageKey), jobs.State.Eq(models.VideoDeletePending), jobs.DueAt.Gte(deadline)).Take()
+				requireOK(t, err)
+			}
+			pending()
+			_, err = videos.WithContext(ctx).Unscoped().Where(videos.ID.Eq(id)).Delete()
 			requireOK(t, err)
+			pending()
 		})
 	}
 }
@@ -376,6 +381,10 @@ func TestRecognizedVideoFormats(t *testing.T) {
 	id := uuid.New()
 	obj := generated.VideoObject{Kind: models.VideoKindPermanent, AttemptID: &id}
 	attempt := generated.VideoUploadAttempt{ID: id}
+	obj.StorageKey = storage.PermanentPrefix + id.String() + "/" + uuid.NewString() + ".mp4"
+	if recognized(&obj, nil) {
+		t.Fatal("trusted a key without an upload attempt")
+	}
 	for mime, ext := range allowedContentTypes {
 		attempt.ContentType = mime
 		obj.StorageKey = storage.PermanentPrefix + id.String() + "/" + uuid.NewString() + "." + ext

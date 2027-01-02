@@ -418,55 +418,25 @@ func TestExpiredReservation(t *testing.T) {
 	f.reserve(t, 1)
 }
 
-func TestLegacyCutover(t *testing.T) {
-	var f *uploadFixture
-	var ready uuid.UUID
-	db := testdb.NewWithSeed(t, 4, func(db *gorm.DB) {
-		f = seedUploads(t, db)
-		for i, status := range []string{"ready", "pending", "failed", "ready"} {
-			id := uuid.New()
-			row := &generated.SetVideo{ID: id, UserID: f.owner, SetLogID: f.sets[i], StorageKey: "users/" + f.owner.String() + "/set-videos/" + id.String() + ".mp4", Status: status}
-			if i == 0 {
-				ready = id
-				row.SizeBytes = ptr(int64(200 << 20))
-			}
-			if i == 3 {
-				row.DeletedAt = gorm.DeletedAt{Time: time.Now(), Valid: true}
-			}
-			requireOK(t, db.Create(row).Error)
-		}
+func TestCleanupUpgradePreservesPublishedClip(t *testing.T) {
+	var clipID uuid.UUID
+	db := testdb.NewWithSeed(t, 5, func(db *gorm.DB) {
+		fixture := seedUploads(t, db)
+		clipID = fixture.publish(t, 0)
 	})
 	ctx := t.Context()
-	rows, err := f.svc.ListForSession(ctx, f.session, f.owner)
+	queries := query.Use(db)
+	videos, objects, jobs := queries.SetVideo, queries.VideoObject, queries.VideoDeleteJob
+	clip, err := videos.WithContext(ctx).Where(videos.ID.Eq(clipID)).Take()
 	requireOK(t, err)
-	if len(rows) != 1 || rows[0].ID != ready {
-		t.Fatal("legacy visibility", rows)
-	}
-	f.store.headFn = nil
-	_, err = f.svc.Finalize(ctx, ready, f.owner)
+	_, err = objects.WithContext(ctx).Where(objects.StorageKey.Eq(clip.StorageKey), objects.State.Eq(models.VideoObjectLive)).Take()
 	requireOK(t, err)
-	var objects []generated.VideoObject
-	requireOK(t, db.Find(&objects).Error)
-	if len(objects) != 3 {
-		t.Fatal("legacy objects", objects)
+	_, err = jobs.WithContext(ctx).Where(jobs.StorageKey.Eq(clip.StorageKey)).Take()
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatal("unexpected deletion of published clip", err)
 	}
-	limits := testLimits()
-	limits.MaxPerDay = 4
-	_, err = NewService(f.repo, f.store, limits, silentLogger()).CreateUpload(ctx, f.session, f.sets[1], f.owner, uploadRequest())
-	if !errors.Is(err, ErrQuotaExceeded) {
-		t.Fatal("lost legacy history", err)
-	}
-	requireOK(t, f.svc.Delete(ctx, ready, f.owner))
-	var job generated.VideoDeleteJob
-	requireOK(t, db.First(&job).Error)
-	if job.State != models.VideoDeletePending {
-		t.Fatal("legacy delete", job)
-	}
-	var legacy generated.VideoObject
-	requireOK(t, db.Where("storage_key=?", job.StorageKey).First(&legacy).Error)
-	if !recognized(&legacy, nil) || legacy.State != models.VideoObjectRetired {
-		t.Fatal("legacy ownership was not retained")
-	}
+	_, err = jobs.WithContext(ctx).Where(jobs.State.Eq(models.VideoDeletePending)).Take()
+	requireOK(t, err)
 }
 
 func TestFinalizeRaceAndRollback(t *testing.T) {

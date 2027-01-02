@@ -63,8 +63,8 @@ func TestRepositoryListBySession_ProbesOwnershipThenJoins(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "set_log_id", "user_id", "status", "storage_key", "created_at", "updated_at",
 		}).
-			AddRow(vid1, setLogID1, ownerID, "ready", "users/u/set-videos/a.mp4", now, now).
-			AddRow(vid2, setLogID2, ownerID, "pending", "users/u/set-videos/b.mp4", now, now))
+			AddRow(vid1, setLogID1, ownerID, "ready", "videos/attempt/a.mp4", now, now).
+			AddRow(vid2, setLogID2, ownerID, "pending", "videos/attempt/b.mp4", now, now))
 
 	rows, err := NewRepository(db).ListBySession(context.Background(), sessionID, ownerID)
 	if err != nil {

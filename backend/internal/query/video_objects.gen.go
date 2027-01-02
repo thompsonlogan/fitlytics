@@ -35,7 +35,6 @@ func newVideoObject(db *gorm.DB, opts ...gen.DOOption) videoObject {
 	_videoObject.DeleteAfter = field.NewTime(tableName, "delete_after")
 	_videoObject.CreatedAt = field.NewTime(tableName, "created_at")
 	_videoObject.UpdatedAt = field.NewTime(tableName, "updated_at")
-	_videoObject.LegacyOwnerID = field.NewField(tableName, "legacy_owner_id")
 
 	_videoObject.fillFieldMap()
 
@@ -45,16 +44,15 @@ func newVideoObject(db *gorm.DB, opts ...gen.DOOption) videoObject {
 type videoObject struct {
 	videoObjectDo videoObjectDo
 
-	ALL           field.Asterisk
-	StorageKey    field.String
-	AttemptID     field.Field
-	Kind          field.String
-	SizeBytes     field.Int64
-	State         field.String
-	DeleteAfter   field.Time
-	CreatedAt     field.Time
-	UpdatedAt     field.Time
-	LegacyOwnerID field.Field
+	ALL         field.Asterisk
+	StorageKey  field.String
+	AttemptID   field.Field
+	Kind        field.String
+	SizeBytes   field.Int64
+	State       field.String
+	DeleteAfter field.Time
+	CreatedAt   field.Time
+	UpdatedAt   field.Time
 
 	fieldMap map[string]field.Expr
 }
@@ -79,7 +77,6 @@ func (v *videoObject) updateTableName(table string) *videoObject {
 	v.DeleteAfter = field.NewTime(table, "delete_after")
 	v.CreatedAt = field.NewTime(table, "created_at")
 	v.UpdatedAt = field.NewTime(table, "updated_at")
-	v.LegacyOwnerID = field.NewField(table, "legacy_owner_id")
 
 	v.fillFieldMap()
 
@@ -106,7 +103,7 @@ func (v *videoObject) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (v *videoObject) fillFieldMap() {
-	v.fieldMap = make(map[string]field.Expr, 9)
+	v.fieldMap = make(map[string]field.Expr, 8)
 	v.fieldMap["storage_key"] = v.StorageKey
 	v.fieldMap["attempt_id"] = v.AttemptID
 	v.fieldMap["kind"] = v.Kind
@@ -115,7 +112,6 @@ func (v *videoObject) fillFieldMap() {
 	v.fieldMap["delete_after"] = v.DeleteAfter
 	v.fieldMap["created_at"] = v.CreatedAt
 	v.fieldMap["updated_at"] = v.UpdatedAt
-	v.fieldMap["legacy_owner_id"] = v.LegacyOwnerID
 }
 
 func (v videoObject) clone(db *gorm.DB) videoObject {
