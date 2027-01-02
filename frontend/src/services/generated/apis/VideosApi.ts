@@ -202,7 +202,7 @@ export class VideosApi extends runtime.BaseAPI {
     }
 
     /**
-     * Soft-deletes the row and purges the stored object.
+     * Soft-deletes the row and queues the stored object for removal.
      * Delete a set video
      */
     async apiVideosVideoIdDeleteRaw(requestParameters: ApiVideosVideoIdDeleteRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
@@ -232,7 +232,7 @@ export class VideosApi extends runtime.BaseAPI {
     }
 
     /**
-     * Soft-deletes the row and purges the stored object.
+     * Soft-deletes the row and queues the stored object for removal.
      * Delete a set video
      */
     async apiVideosVideoIdDelete(requestParameters: ApiVideosVideoIdDeleteRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {

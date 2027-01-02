@@ -47,6 +47,8 @@ backend/
 
 The backend is **database-first**: the schema is the source of truth, and Go models are reverse-engineered from it.
 
+Follow the [database access rules](AGENTS.md#database-access) in all Go code and tests. Use generated GORM Gen queries unless a required operation cannot be expressed safely with them.
+
 **When you change the database schema:**
 
 1. Write a new Flyway migration in `database/flyway/sql_versioned/`

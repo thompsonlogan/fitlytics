@@ -177,3 +177,21 @@ Also remove the downloaded source artifact if it lives elsewhere. The
 - [Coolify scheduled database backups](https://coolify.io/docs/databases/backups)
 - [Coolify S3-compatible storage](https://coolify.io/docs/knowledge-base/s3/introduction)
 - [Cloudflare R2 S3 API configuration](https://developers.cloudflare.com/r2/get-started/s3/)
+
+## Video storage after a restore (V5 onward)
+
+- Before restore, stop API writers, disable `VIDEO_UPLOADS_ENABLED` and
+  `VIDEO_CLEANUP_ENABLED` everywhere, clear `VIDEO_CLEANUP_APPROVED_RUN`
+  and set `VIDEO_CLEANUP_DRY_RUN=true`. Drain outstanding grants and copies.
+  A database backup cannot rewind R2. A restore in place can preserve the
+  original identifiers, so never rely on automatic detection.
+- Keep restored test databases isolated from production credentials. Check
+  the intended environment, endpoint and private bucket. Preserve attempt,
+  ledger, job and inventory records. Verify only `staging/` has one-day expiry.
+- Follow the [inventory procedure](../.plan/DEPLOYMENT.md#video-cleanup)
+  with deletion off. Require a complete scan **started after the restore**.
+  Review missing files, changed sizes, unknown keys, late arrivals, open jobs
+  and live references. Recover missing bytes separately. Never delete a clip
+  record to hide a missing object.
+- Reconcile discrepancies before enabling grants or approving a fresh run.
+  Test a disposable key and monitor the oldest job as cleanup resumes.

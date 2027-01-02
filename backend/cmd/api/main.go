@@ -118,7 +118,17 @@ func main() {
 		},
 	}, cfg.IsProduction())
 
-	if err := server.Run(ctx, net.JoinHostPort(cfg.HTTPHost, cfg.HTTPPort), router, log); err != nil {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if cfg.Cleanup.Enabled {
+			videos.RunCleanup(ctx, db, videoStore, cfg.Cleanup, log)
+		}
+	}()
+	err = server.Run(ctx, net.JoinHostPort(cfg.HTTPHost, cfg.HTTPPort), router, log)
+	stop()
+	<-done
+	if err != nil {
 		log.Error("server stopped with error", "error", err)
 		os.Exit(1)
 	}

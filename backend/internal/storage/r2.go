@@ -52,7 +52,7 @@ func NewR2Store(cfg R2Config) (*R2Store, error) {
 
 func (s *R2Store) PresignPut(ctx context.Context, key, contentType string, size int64, expiresAt time.Time) (PresignedUpload, error) {
 	ttl := time.Until(expiresAt).Truncate(time.Second)
-	if ttl <= 0 || !strings.HasPrefix(key, "staging/") || size <= 0 || contentType == "" {
+	if ttl <= 0 || !strings.HasPrefix(key, StagingPrefix) || size <= 0 || contentType == "" {
 		return PresignedUpload{}, errors.New("invalid staging grant")
 	}
 	in := &s3.PutObjectInput{
@@ -136,7 +136,7 @@ func (s *R2Store) Delete(ctx context.Context, key string) error {
 		Key:    aws.String(key),
 	})
 	if err != nil {
-		return fmt.Errorf("delete object: %w", err)
+		return cleanupError(err)
 	}
 	return nil
 }
@@ -156,4 +156,61 @@ func (s *R2Store) Copy(ctx context.Context, source, destination, etag string) er
 		return ErrSourceChanged
 	}
 	return err
+}
+
+// Log the provider code without the SDK's request URL or object name.
+func ErrorCode(err error) string {
+	var api smithy.APIError
+	if errors.As(err, &api) {
+		return api.ErrorCode()
+	}
+	if errors.Is(err, ErrNotFound) {
+		return "NotFound"
+	}
+	if errors.Is(err, ErrSourceChanged) {
+		return "SourceChanged"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "Timeout"
+	}
+	return fmt.Sprintf("%T", err)
+}
+
+func cleanupError(err error) error {
+	var api smithy.APIError
+	if errors.As(err, &api) {
+		switch api.ErrorCode() {
+		case "AccessDenied", "Forbidden", "InvalidAccessKeyId", "SignatureDoesNotMatch":
+			return ErrPermission
+		case "NoSuchKey":
+			return ErrNotFound
+		}
+	}
+	var httpErr interface{ HTTPStatusCode() int }
+	if errors.As(err, &httpErr) && (httpErr.HTTPStatusCode() == 403 || httpErr.HTTPStatusCode() == 401) {
+		return ErrPermission
+	}
+	return err
+}
+
+func (s *R2Store) List(ctx context.Context, prefix, cursor string) (InventoryPage, error) {
+	in := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix), MaxKeys: aws.Int32(1000)}
+	if cursor != "" {
+		in.ContinuationToken = aws.String(cursor)
+	}
+	out, err := s.client.ListObjectsV2(ctx, in)
+	if err != nil {
+		return InventoryPage{}, cleanupError(err)
+	}
+	page := InventoryPage{Next: aws.ToString(out.NextContinuationToken)}
+	if out.IsTruncated == nil || *out.IsTruncated != (page.Next != "") || (cursor != "" && page.Next == cursor) || (out.KeyCount != nil && int(*out.KeyCount) != len(out.Contents)) {
+		return InventoryPage{}, ErrIncomplete
+	}
+	for _, o := range out.Contents {
+		if o.Key == nil || *o.Key == "" || !strings.HasPrefix(*o.Key, prefix) || o.Size == nil || *o.Size < 0 {
+			return InventoryPage{}, ErrIncomplete
+		}
+		page.Objects = append(page.Objects, InventoryObject{Key: *o.Key, Size: *o.Size})
+	}
+	return page, nil
 }

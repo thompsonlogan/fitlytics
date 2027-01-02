@@ -169,3 +169,15 @@ Handler (HTTP) → Service (business logic) → Repository (data access)
 - Services orchestrate and map between models and DTOs
 - Repositories own GORM queries and preload chains
 - Navigation fields (e.g. `Program.Weeks`) use GORM `Preload()`, not eager loading
+
+## Video cleanup
+
+When `VIDEO_CLEANUP_ENABLED=true`, each API replica starts a background
+worker on startup, polls immediately and repeats every `VIDEO_CLEANUP_INTERVAL`
+(default `1m`). No external scheduler is needed. Dry run is the default.
+An active worker processes up to 25 deletion jobs per poll with two concurrent
+deletes by default. Stopping the API cancels the worker.
+
+Use a separate private bucket per environment. Only `staging/{attempt}/{uuid}`
+is temporary. See the [deployment checklist](../.plan/DEPLOYMENT.md#video-cleanup)
+for inventory approval, lifecycle rules and recovery.

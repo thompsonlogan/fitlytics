@@ -120,6 +120,8 @@ func run() error {
 	videoUpload := g.GenerateModel("video_upload_attempts")
 	videoObject := g.GenerateModel("video_objects")
 	videoDelete := g.GenerateModel("video_delete_jobs")
+	inventoryRun := g.GenerateModel("video_inventory_runs")
+	inventoryItem := g.GenerateModel("video_inventory_items")
 
 	sessionExercise := g.GenerateModel("session_exercises",
 		// FK convention matches (session_exercise_id -> SessionExerciseID); no override needed.
@@ -163,7 +165,7 @@ func run() error {
 
 	g.ApplyBasic(
 		exercise, user, equipment, exerciseEquipment, coachAthlete, coachNote,
-		setLog, setVideo, videoUpload, videoObject, videoDelete, sessionExercise, session,
+		setLog, setVideo, videoUpload, videoObject, videoDelete, inventoryRun, inventoryItem, sessionExercise, session,
 		programSet, programSetGroup, programExercise, programDay, programWeek,
 		programBlock, program,
 	)

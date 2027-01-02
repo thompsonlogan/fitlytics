@@ -40,7 +40,6 @@ const (
 	UploadExpired   = "expired"
 	UploadFailed    = "failed"
 	UploadCanceled  = "canceled"
-	UploadLegacy    = "legacy"
 )
 
 const (
@@ -54,7 +53,6 @@ const (
 const (
 	VideoKindStaging   = "staging"
 	VideoKindPermanent = "permanent"
-	VideoKindLegacy    = "legacy"
 )
 
 const (

@@ -241,3 +241,31 @@ func TestUploadSwitch(t *testing.T) {
 		t.Fatal("accepted invalid upload switch")
 	}
 }
+
+func TestCleanupSettings(t *testing.T) {
+	setRequiredEnv(t)
+	for _, name := range []string{"ENABLED", "DRY_RUN", "INTERVAL", "CONCURRENCY", "APPROVED_RUN"} {
+		t.Setenv("VIDEO_CLEANUP_"+name, "")
+	}
+	cfg, err := Load()
+	if err != nil || cfg.Cleanup.Enabled || !cfg.Cleanup.DryRun || cfg.Cleanup.Interval != time.Minute || cfg.Cleanup.Concurrency != 2 {
+		t.Fatal("unsafe defaults", err)
+	}
+	t.Setenv("VIDEO_CLEANUP_ENABLED", "true")
+	t.Setenv("VIDEO_CLEANUP_DRY_RUN", "false")
+	if _, err := Load(); err == nil {
+		t.Fatal("missing approval")
+	}
+	t.Setenv("VIDEO_CLEANUP_APPROVED_RUN", "4a0c1963-08df-450b-8fc3-c3a23184ef19")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{"ENABLED": "maybe", "DRY_RUN": "no", "INTERVAL": "0", "CONCURRENCY": "9", "APPROVED_RUN": "bad"} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv("VIDEO_CLEANUP_"+k, v)
+			if _, err := Load(); err == nil {
+				t.Fatal("accepted invalid setting")
+			}
+		})
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/smithy-go"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -102,12 +103,12 @@ func TestFinalizeTransientFailures(t *testing.T) {
 	id := f.reserve(t, 0)
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	denied := errors.New("AccessDenied")
+	denied := &smithy.GenericAPIError{Code: "AccessDenied", Message: "https://private/file.mp4?signature=secret"}
 	head, copyFn := f.store.headFn, f.store.copyFn
 	for _, step := range []string{"head", "prepare", "copy"} {
 		var repo Repository = f.repo
 		f.store.headFn, f.store.copyFn = head, copyFn
-		want := denied.Error()
+		want := denied.Code
 		switch step {
 		case "head":
 			f.store.headFn = func(context.Context, string) (storage.HeadResult, error) { return storage.HeadResult{}, denied }
@@ -119,7 +120,7 @@ func TestFinalizeTransientFailures(t *testing.T) {
 		}
 		logs.Reset()
 		_, err := NewService(repo, f.store, testLimits(), logger).Finalize(ctx, id, f.owner)
-		if !errors.Is(err, errRetry) || !strings.Contains(logs.String(), want) || !strings.Contains(logs.String(), id.String()) {
+		if !errors.Is(err, errRetry) || !strings.Contains(logs.String(), want) || !strings.Contains(logs.String(), id.String()) || strings.Contains(logs.String(), "file.mp4") {
 			t.Errorf("%s: err=%v logs=%q", step, err, logs.String())
 		}
 	}
@@ -343,7 +344,6 @@ func TestReplacementPreservesReviewAndRetiresObjects(t *testing.T) {
 	}
 	checkOld()
 	f.store.copyFn = copyFn
-	f.store.deleteErr = errors.New("offline")
 	next := f.publish(t, 0)
 	var current generated.SetVideo
 	requireOK(t, f.db.First(&current, next).Error)
@@ -357,7 +357,7 @@ func TestReplacementPreservesReviewAndRetiresObjects(t *testing.T) {
 	}
 	var jobs []generated.VideoDeleteJob
 	requireOK(t, f.db.Find(&jobs).Error)
-	if len(jobs) != 6 || len(f.store.deleted) != 1 {
+	if len(jobs) != 6 || len(f.store.deleted) != 0 {
 		t.Fatalf("jobs: %v, deletes: %v", jobs, f.store.deleted)
 	}
 	for _, job := range jobs {
@@ -386,7 +386,7 @@ func TestStaleVerifierAndDeleteDuringReplacement(t *testing.T) {
 	requireOK(t, err)
 	next, _, err := f.repo.Claim(ctx, id, f.owner)
 	requireOK(t, err)
-	if _, _, err := f.repo.Finish(ctx, a, "videos/unused", nil, testLimits()); !errors.Is(err, errConflict) {
+	if _, err := f.repo.Finish(ctx, a, "videos/unused", nil, testLimits()); !errors.Is(err, errConflict) {
 		t.Fatal(err)
 	}
 	requireOK(t, f.repo.PrepareCopy(ctx, next, "videos/new"))
@@ -394,7 +394,7 @@ func TestStaleVerifierAndDeleteDuringReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireOK(t, f.svc.Delete(ctx, old, f.owner))
-	if _, _, err := f.repo.Finish(ctx, next, "videos/new", nil, testLimits()); !errors.Is(err, errConflict) {
+	if _, err := f.repo.Finish(ctx, next, "videos/new", nil, testLimits()); !errors.Is(err, errConflict) {
 		t.Fatal(err)
 	}
 	rows, err := f.svc.ListForSession(ctx, f.session, f.owner)
@@ -418,50 +418,25 @@ func TestExpiredReservation(t *testing.T) {
 	f.reserve(t, 1)
 }
 
-func TestLegacyCutover(t *testing.T) {
-	var f *uploadFixture
-	var ready uuid.UUID
-	db := testdb.NewWithSeed(t, 4, func(db *gorm.DB) {
-		f = seedUploads(t, db)
-		for i, status := range []string{"ready", "pending", "failed", "ready"} {
-			id := uuid.New()
-			row := &generated.SetVideo{ID: id, UserID: f.owner, SetLogID: f.sets[i], StorageKey: "users/legacy/" + id.String(), Status: status}
-			if i == 0 {
-				ready = id
-				row.SizeBytes = ptr(int64(200 << 20))
-			}
-			if i == 3 {
-				row.DeletedAt = gorm.DeletedAt{Time: time.Now(), Valid: true}
-			}
-			requireOK(t, db.Create(row).Error)
-		}
+func TestCleanupUpgradePreservesPublishedClip(t *testing.T) {
+	var clipID uuid.UUID
+	db := testdb.NewWithSeed(t, 5, func(db *gorm.DB) {
+		fixture := seedUploads(t, db)
+		clipID = fixture.publish(t, 0)
 	})
 	ctx := t.Context()
-	rows, err := f.svc.ListForSession(ctx, f.session, f.owner)
+	queries := query.Use(db)
+	videos, objects, jobs := queries.SetVideo, queries.VideoObject, queries.VideoDeleteJob
+	clip, err := videos.WithContext(ctx).Where(videos.ID.Eq(clipID)).Take()
 	requireOK(t, err)
-	if len(rows) != 1 || rows[0].ID != ready {
-		t.Fatal("legacy visibility", rows)
-	}
-	f.store.headFn = nil
-	_, err = f.svc.Finalize(ctx, ready, f.owner)
+	_, err = objects.WithContext(ctx).Where(objects.StorageKey.Eq(clip.StorageKey), objects.State.Eq(models.VideoObjectLive)).Take()
 	requireOK(t, err)
-	var objects []generated.VideoObject
-	requireOK(t, db.Find(&objects).Error)
-	if len(objects) != 3 {
-		t.Fatal("legacy objects", objects)
+	_, err = jobs.WithContext(ctx).Where(jobs.StorageKey.Eq(clip.StorageKey)).Take()
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatal("unexpected deletion of published clip", err)
 	}
-	limits := testLimits()
-	limits.MaxPerDay = 4
-	_, err = NewService(f.repo, f.store, limits, silentLogger()).CreateUpload(ctx, f.session, f.sets[1], f.owner, uploadRequest())
-	if !errors.Is(err, ErrQuotaExceeded) {
-		t.Fatal("lost legacy history", err)
-	}
-	requireOK(t, f.svc.Delete(ctx, ready, f.owner))
-	var job generated.VideoDeleteJob
-	requireOK(t, db.First(&job).Error)
-	if job.State != models.VideoDeleteDone {
-		t.Fatal("legacy delete", job)
-	}
+	_, err = jobs.WithContext(ctx).Where(jobs.State.Eq(models.VideoDeletePending)).Take()
+	requireOK(t, err)
 }
 
 func TestFinalizeRaceAndRollback(t *testing.T) {
@@ -496,7 +471,7 @@ func TestFinalizeRaceAndRollback(t *testing.T) {
 	a, _, err := f.repo.Claim(ctx, next, f.owner)
 	requireOK(t, err)
 	requireOK(t, f.repo.PrepareCopy(ctx, a, "videos/intended"))
-	if _, _, err := f.repo.Finish(ctx, a, "videos/untracked", nil, testLimits()); !errors.Is(err, errConflict) {
+	if _, err := f.repo.Finish(ctx, a, "videos/untracked", nil, testLimits()); !errors.Is(err, errConflict) {
 		t.Fatal("untracked copy published", err)
 	}
 	rows, err = f.svc.ListForSession(ctx, f.session, f.owner)
